@@ -27,12 +27,11 @@ MINE_NUM = "#828282"
 
 # Build cellular terrain grid (True = light #E8E8E8 block)
 # Keep strict text safe zone: col < 38 (x < 608)
-# Keep footer strip dark: row >= 23 (y >= 368) for clean breathing room above y=382 hairline
 grid = [[False for _ in range(COLS)] for _ in range(ROWS)]
 
 
 def set_block(c, r, val=True):
-    if 38 <= c < COLS and 0 <= r < 23:
+    if 38 <= c < COLS and 0 <= r < ROWS:
         grid[r][c] = val
 
 
@@ -86,6 +85,8 @@ row_spans = {
     21: [(44, 47), (51, 74)],
     22: [(47, 74)],
     23: [(49, 74)],
+    24: [(51, 74)],
+    25: [(53, 74)],
 }
 for r, spans in row_spans.items():
     for c0, c1 in spans:
@@ -164,20 +165,9 @@ def is_edge_light_cell(c, r):
     return False
 
 
-# Cursor cell coordinates (matches cobalt glow)
-CURSOR_COL = 52
-CURSOR_ROW = 14
-CURSOR_CX = CURSOR_COL * CELL + 8  # 840
-CURSOR_CY = CURSOR_ROW * CELL + 8  # 232
-
 parts = []
 parts.append(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" role="img" aria-label="John Lloyd D. Canoy — Profile Banner">
   <defs>
-    <radialGradient id="cobaltGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#3B5BDB" stop-opacity="0.62"/>
-      <stop offset="48%" stop-color="#233876" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#233876" stop-opacity="0"/>
-    </radialGradient>
     <clipPath id="canvasClip">
       <rect x="0" y="0" width="{WIDTH}" height="{HEIGHT}"/>
     </clipPath>
@@ -190,12 +180,7 @@ parts.append(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {H
       50%, 98% {{ opacity: 0; }}
       100% {{ opacity: 1; }}
     }}
-    @keyframes glowPulse {{
-      0%, 100% {{ opacity: 0.92; }}
-      50% {{ opacity: 0.65; }}
-    }}
     .cursor-block {{ animation: blink 1.15s steps(1, end) infinite; }}
-    .cobalt-pulse {{ animation: glowPulse 4.2s ease-in-out infinite; }}
   </style>
 
   <g clip-path="url(#canvasClip)">
@@ -205,7 +190,7 @@ parts.append(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {H
 
 # Subtle background grid dots on dark field (every 2 cells for airy Swiss precision)
 dot_elems = []
-for r in range(1, 23, 2):
+for r in range(1, ROWS, 2):
     y = r * CELL + 8
     for c in range(2, COLS, 2):
         if grid[r][c]:
@@ -237,16 +222,6 @@ for r in range(ROWS):
 
 parts.append('    <!-- Cellular terrain blocks -->\n    <g>\n      ' + "\n      ".join(light_rects) + '\n      ' + "\n      ".join(dither_rects) + '\n    </g>\n')
 
-# Cobalt glow halo & tinted cell beneath cursor (signature reference accent)
-parts.append(f'''    <!-- Cobalt cursor glow -->
-    <g class="cobalt-pulse">
-      <circle cx="{CURSOR_CX}" cy="{CURSOR_CY}" r="66" fill="url(#cobaltGlow)"/>
-      <rect x="{CURSOR_COL * CELL}" y="{CURSOR_ROW * CELL}" width="{CELL}" height="{CELL}" fill="#1E326B" opacity="0.92"/>
-      <rect x="{(CURSOR_COL - 1) * CELL}" y="{CURSOR_ROW * CELL}" width="{CELL}" height="{CELL}" fill="#1B2A54" opacity="0.40"/>
-      <rect x="{CURSOR_COL * CELL}" y="{(CURSOR_ROW - 1) * CELL}" width="{CELL}" height="{CELL}" fill="#1B2A54" opacity="0.38"/>
-    </g>
-''')
-
 # Generative ASCII decay field + Minesweeper 8-neighbor numbers
 name_chars = "JOHNLLOYDCANOY"
 ascii_near = ["#", "+", "*", "/", "=", "0", "1"]
@@ -255,12 +230,9 @@ ascii_far = [".", ":", "-", "·"]
 
 mine_elems = []
 ascii_elems = []
-for r in range(0, 23):
+for r in range(0, ROWS):
     for c in range(36, COLS):
         if grid[r][c]:
-            continue
-        # Keep the cursor cell clear of text/numbers
-        if c == CURSOR_COL and r == CURSOR_ROW:
             continue
 
         x_center = c * CELL + 8
@@ -318,36 +290,17 @@ for cx, cy in cross_coords:
     )
 parts.append('    <!-- Technical crosshairs -->\n    <g>\n      ' + "\n      ".join(cross_elems) + '\n    </g>\n')
 
-# Subtle left vertical hairline separating spec zone slightly? Keep airy Swiss spec-sheet
-# Top-left geometric 5x5 pixel heart/mark emblem in #E8E8E8 (nod to reference corner mark)
-# 5x5 pixel emblem matrix (each pixel 4x4 -> 20x20 at x=52, y=28)
-emblem = [
-    "01010",
-    "11111",
-    "11111",
-    "01110",
-    "00100",
-]
-emblem_rects = []
-for er, row_str in enumerate(emblem):
-    for ec, ch in enumerate(row_str):
-        if ch == "1":
-            emblem_rects.append(f'<rect x="{52 + ec*4}" y="{28 + er*4}" width="4" height="4" fill="{LIGHT}"/>')
-
 parts.append('    <!-- Left Swiss Spec-Sheet Content -->\n    <g>\n')
-parts.append('      ' + "\n      ".join(emblem_rects) + '\n')
-parts.append(f'''      <text x="84" y="42" class="mono" font-size="11" fill="#7E7E7E" letter-spacing="1.4">// PROFILE SPEC 01</text>
-
-      <!-- Display Name Headline -->
-      <text x="52" y="128" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">John Lloyd</text>
-      <text x="52" y="184" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">D. Canoy</text>
-      <rect x="266" y="149" width="10" height="35" fill="{LIGHT}" class="cursor-block"/>
+parts.append(f'''      <!-- Display Name Headline -->
+      <text x="52" y="112" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">John Lloyd</text>
+      <text x="52" y="168" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">D. Canoy</text>
+      <rect x="266" y="133" width="10" height="35" fill="{LIGHT}" class="cursor-block"/>
 
       <!-- Sub-header -->
-      <text x="52" y="216" class="mono" font-size="11.5" fill="#8E8E8E" letter-spacing="1.2">PHILIPPINES  //  @JohnLloydCanoy</text>
+      <text x="52" y="200" class="mono" font-size="11.5" fill="#8E8E8E" letter-spacing="1.2">PHILIPPINES  //  @JohnLloydCanoy</text>
 
       <!-- Hairline divider -->
-      <line x1="52" y1="238" x2="564" y2="238" stroke="#2D2D2D" stroke-width="1"/>
+      <line x1="52" y1="222" x2="564" y2="222" stroke="#2D2D2D" stroke-width="1"/>
 ''')
 
 # Contact Spec Rows with crisp 12x12 geometric SVG icons
@@ -365,18 +318,13 @@ rows_data = [
 ]
 
 for idx, (key, val, icon_svg) in enumerate(rows_data):
-    y = 264 + idx * 24
+    y = 248 + idx * 24
     parts.append(f'''      <g transform="translate(52, {y - 10})">{icon_svg}</g>
       <text x="74" y="{y}" class="mono" font-size="11" fill="{TEXT_KEY}" letter-spacing="0.8">{escape(key)}</text>
       <text x="132" y="{y}" class="mono" font-size="12" fill="{TEXT_SECONDARY}" letter-spacing="0.2">{escape(val)}</text>
 ''')
 
-# Subtle horizontal bottom hairline above footer micro-stamp
-parts.append(f'''      <!-- Footer micro-stamp -->
-      <line x1="52" y1="382" x2="1148" y2="382" stroke="#242424" stroke-width="1"/>
-      <text x="52" y="401" class="mono" font-size="9.5" fill="#4E4E4E" letter-spacing="1.0">ASCII × CELLULAR GRID  //  DARK MODE</text>
-      <text x="1148" y="401" class="mono" font-size="9.5" fill="#5A5A5A" letter-spacing="1.0" text-anchor="end">© JOHN LLOYD D. CANOY</text>
-    </g>
+parts.append(f'''    </g>
 
     <!-- 1px outer frame -->
     <rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{HEIGHT - 1}" fill="none" stroke="{FRAME}" stroke-width="1"/>
