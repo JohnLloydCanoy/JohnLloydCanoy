@@ -9,6 +9,7 @@ CELL = 16
 COLS = WIDTH // CELL  # 75
 ROWS = math.ceil(HEIGHT / CELL)  # 27 (row 26 clipped cleanly at y=420)
 LOOP_DURATION = 12.0  # seconds
+CANNON_CYCLE = 6.0    # seconds (exact half of LOOP_DURATION = 2 blasts per loop)
 
 OUT_SVG = Path(__file__).resolve().parent / "JohnLloydCanoy.svg"
 
@@ -30,12 +31,21 @@ SHIP_X = 594          # left edge of ship hull
 SHIP_NOSE_X = 622     # exact x where laser bolt spawns (SHIP_X + 28)
 LASER_SPEED = 920.0   # px/s
 
+# Bottom heavy cannon geometry (45-deg diagonal shot up-right)
+CANNON_MUZZLE_X = 770
+CANNON_MUZZLE_Y = 380
+CANNON_TARGET_X = 954
+CANNON_TARGET_Y = 196
+CANNON_DX = CANNON_TARGET_X - CANNON_MUZZLE_X  # +184px
+CANNON_DY = CANNON_TARGET_Y - CANNON_MUZZLE_Y  # -184px
+
 # Static right-side cellular hive (anchored to right edge with jagged coastline)
-# Battle rows can anchor at any wall_col[r] in 56..61 so the frontier looks organic
+# rows 10..13 have wall_col <= 57 to form a thick solid cliff for the cannon crater
+# rows 14..16 pull back right so the 45-deg diagonal cannon shot has clean clearance
 wall_col = [
-    61, 59, 58, 57, 56, 59, 58, 60, 62,
-    60, 56, 58, 61, 59, 57, 58, 57, 56,
-    59, 61, 58, 56, 59, 57, 58, 60, 62,
+    61, 59, 58, 57, 56, 58, 59, 60, 58,
+    58, 57, 57, 57, 57, 59, 59, 60, 58,
+    59, 58, 60, 59, 58, 61, 62, 63, 64,
 ]
 assert len(wall_col) == ROWS
 
@@ -58,13 +68,14 @@ for r in range(ROWS):
     for c in range(wall_col[r], COLS):
         set_block(c, r, True)
 
-# Carve organic dark pockets inside the static hive (keeping wall_col[r] solid on battle rows)
+# Carve organic dark pockets inside the static hive
+# Keep cols 62..64, rows 9..14 solid white behind the cannon crater
 carve_rects = [
     (65, 1, 3, 2),
     (71, 2, 2, 2),
     (63, 5, 3, 2),
     (68, 7, 4, 2),
-    (64, 11, 3, 3),
+    (66, 11, 3, 3),
     (71, 13, 3, 2),
     (66, 17, 3, 2),
     (70, 20, 3, 2),
@@ -74,9 +85,36 @@ carve_rects = [
 for c0, r0, w, h in carve_rects:
     paint_rect(c0, r0, w, h, False)
 
-# Ensure small organic white protrusions on non-battle rows for rich coastline silhouette
-for c, r in [(57, 1), (55, 4), (58, 8), (56, 14), (57, 18), (55, 22), (57, 25)]:
+# Small organic white protrusions on non-battle rows (kept clear of cannon diagonal)
+for c, r in [(57, 1), (55, 4), (57, 7), (58, 18), (60, 24)]:
     set_block(c, r, True)
+
+# Big 16-cell irregular rounded chunk blasted out by the bottom cannon
+# Row 10: 58..60 | Row 11: 57..61 | Row 12: 57..61 | Row 13: 58..60
+CANNON_CHUNK = {
+    (58, 10), (59, 10), (60, 10),
+    (57, 11), (58, 11), (59, 11), (60, 11), (61, 11),
+    (57, 12), (58, 12), (59, 12), (60, 12), (61, 12),
+    (58, 13), (59, 13), (60, 13),
+}
+for c, r in CANNON_CHUNK:
+    assert grid[r][c], f"Cannon chunk cell ({c},{r}) must lie inside solid white hive"
+
+# 3-wave organic inward regrowth groups (from solid back/top/bottom walls toward cliff edge)
+CANNON_REGROW_WAVE = {
+    # Wave 1: back & top/bottom rim touching solid white
+    (61, 11): 1, (61, 12): 1,
+    (60, 10): 1, (60, 13): 1,
+    (59, 10): 1, (59, 13): 1,
+    # Wave 2: interior
+    (58, 10): 2, (58, 13): 2,
+    (60, 11): 2, (60, 12): 2,
+    (59, 11): 2, (59, 12): 2,
+    # Wave 3: outer western cliff edge
+    (57, 11): 3, (57, 12): 3,
+    (58, 11): 3, (58, 12): 3,
+}
+assert set(CANNON_REGROW_WAVE.keys()) == CANNON_CHUNK
 
 
 def neighbors_count(c, r):
@@ -119,75 +157,64 @@ def is_edge_light_cell(c, r):
 
 
 # ---------------------------------------------------------------------------
-# Deterministic cyclic simulation: expanding white tendrils vs. patrolling ship
+# Deterministic cyclic simulation: spaceship vs. expanding white tendrils
 # ---------------------------------------------------------------------------
-BATTLE_ROWS = [3, 6, 10, 13, 16, 20, 23]
-
-# Each battle row expands up to 4 cells leftward from its own wall_col[r]
+# 6 well-spaced lanes (3 above crater, 3 below crater)
+BATTLE_ROWS = [2, 5, 8, 16, 19, 22]
 for r in BATTLE_ROWS:
     assert grid[r][wall_col[r]]
 
-# Ensure immediate action at t=0.0 with protruding white cells
+# Immediate action at t=0.0
 initial_live = {
-    (wall_col[3] - 1, 3), (wall_col[3] - 2, 3),
-    (wall_col[10] - 1, 10),
+    (wall_col[2] - 1, 2), (wall_col[2] - 2, 2),
+    (wall_col[8] - 1, 8),
     (wall_col[16] - 1, 16), (wall_col[16] - 2, 16),
-    (wall_col[23] - 1, 23),
+    (wall_col[22] - 1, 22),
 }
 
 # Script balanced grow & hit events across t in (0, 12.0)
-# Format: (time_sec, kind, row) where kind in {"grow", "hit"}
-# - "grow" adds the next leftmost connected cell on `row`
-# - "hit" fires at the current leftmost white cell on `row` (always turning it dark)
 raw_events = [
     # Wave 1
-    (0.45, "hit", 3),    # 3: 2 -> 1
-    (0.55, "grow", 6),   # 6: 0 -> 1
+    (0.45, "hit", 2),    # 2: 2 -> 1
+    (0.55, "grow", 5),   # 5: 0 -> 1
     (1.05, "hit", 16),   # 16: 2 -> 1
-    (1.18, "grow", 13),  # 13: 0 -> 1
-    (1.30, "grow", 6),   # 6: 1 -> 2
-    (1.88, "hit", 6),    # 6: 2 -> 1
-    (2.02, "grow", 10),  # 10: 1 -> 2
-    (2.50, "hit", 10),   # 10: 2 -> 1
-    (2.62, "grow", 20),  # 20: 0 -> 1
-    (2.74, "grow", 13),  # 13: 1 -> 2
-    (3.25, "hit", 13),   # 13: 2 -> 1
-    (3.40, "grow", 20),  # 20: 1 -> 2
-    (3.92, "hit", 20),   # 20: 2 -> 1
-    (4.05, "grow", 23),  # 23: 1 -> 2
-    (4.58, "hit", 23),   # 23: 2 -> 1
-    # Wave 2 (pushes deeper leftward so expansion feels threatening)
-    (4.70, "grow", 3),   # 3: 1 -> 2
-    (4.90, "grow", 3),   # 3: 2 -> 3
-    (5.38, "hit", 3),    # 3: 3 -> 2
-    (5.55, "grow", 10),  # 10: 1 -> 2
-    (5.88, "hit", 6),    # 6: 1 -> 0
-    (6.02, "grow", 10),  # 10: 2 -> 3
-    (6.48, "hit", 10),   # 10: 3 -> 2
-    (6.62, "grow", 16),  # 16: 1 -> 2
-    (6.78, "grow", 16),  # 16: 2 -> 3
-    (7.28, "hit", 16),   # 16: 3 -> 2
-    (7.42, "grow", 20),  # 20: 1 -> 2
-    (7.88, "hit", 20),   # 20: 2 -> 1
-    (8.02, "grow", 13),  # 13: 1 -> 2
-    (8.48, "hit", 13),   # 13: 2 -> 1
-    (8.62, "grow", 13),  # 13: 1 -> 2
-    # Wave 3 (cleanup & return cleanly to initial_live)
-    (9.12, "hit", 13),   # 13: 2 -> 1
-    (9.28, "grow", 23),  # 23: 1 -> 2
-    (9.72, "hit", 23),   # 23: 2 -> 1
-    (10.05, "hit", 20),  # 20: 1 -> 0
-    (10.48, "hit", 13),  # 13: 1 -> 0
-    (10.95, "hit", 10),  # 10: 2 -> 1
+    (1.18, "grow", 19),  # 19: 0 -> 1
+    (1.30, "grow", 5),   # 5: 1 -> 2
+    (1.88, "hit", 5),    # 5: 2 -> 1
+    (2.02, "grow", 8),   # 8: 1 -> 2
+    (2.50, "hit", 8),    # 8: 2 -> 1
+    (2.62, "grow", 19),  # 19: 1 -> 2
+    (2.74, "grow", 22),  # 22: 1 -> 2
+    (3.25, "hit", 19),   # 19: 2 -> 1
+    (3.92, "hit", 22),   # 22: 2 -> 1
+    # Wave 2 (pushes deeper leftward)
+    (4.08, "grow", 2),   # 2: 1 -> 2
+    (4.32, "grow", 2),   # 2: 2 -> 3
+    (4.78, "hit", 2),    # 2: 3 -> 2
+    (4.95, "grow", 8),   # 8: 1 -> 2
+    (5.28, "hit", 5),    # 5: 1 -> 0
+    (5.42, "grow", 8),   # 8: 2 -> 3
+    (5.92, "hit", 8),    # 8: 3 -> 2
+    (6.08, "grow", 16),  # 16: 1 -> 2
+    (6.24, "grow", 16),  # 16: 2 -> 3
+    (6.78, "hit", 16),   # 16: 3 -> 2
+    (6.92, "grow", 19),  # 19: 1 -> 2
+    (7.38, "hit", 19),   # 19: 2 -> 1
+    (7.52, "grow", 22),  # 22: 1 -> 2
+    (8.02, "hit", 22),   # 22: 2 -> 1
+    (8.18, "grow", 5),   # 5: 0 -> 1
+    (8.72, "hit", 5),    # 5: 1 -> 0
+    # Wave 3 (return cleanly to initial_live)
+    (9.32, "hit", 19),   # 19: 1 -> 0
+    (9.95, "hit", 8),    # 8: 2 -> 1
+    (10.55, "grow", 2),  # 2: 2 -> 3
+    (11.08, "hit", 2),   # 2: 3 -> 2
 ]
 
-# Verify strict monotonic ordering and simulate exact cell timelines
 raw_events.sort(key=lambda e: e[0])
 live = set(initial_live)
-cell_events = {}  # (c, r) -> list of (t, state_bool)
-shots = []        # list of dicts: {t_fire, t_hit, row, col, target_x}
-
-# Track max expansion reached per row for ghost grid slots
+cell_events = {}
+shots = []
 dynamic_slots = set(initial_live)
 
 prev_t = -1.0
@@ -198,7 +225,6 @@ for t, kind, r in raw_events:
 
     row_cols = sorted(c for (c, rr) in live if rr == r)
     if kind == "grow":
-        # Expand strictly leftward from current leftmost white cell (or static wall)
         next_c = (row_cols[0] - 1) if row_cols else (wall_col[r] - 1)
         assert next_c >= 52, f"Row {r} expanded too far left: col={next_c}"
         assert (next_c + 1, r) in live or grid[r][next_c + 1], "Disconnected growth"
@@ -207,21 +233,19 @@ for t, kind, r in raw_events:
         cell_events.setdefault((next_c, r), []).append((t, True))
     elif kind == "hit":
         assert row_cols, f"No white cell to shoot on row {r} at t={t}"
-        target_c = row_cols[0]  # ALWAYS leftmost currently white cell
+        target_c = row_cols[0]
         target_x = target_c * CELL
         dist = target_x - SHIP_NOSE_X
         assert dist > 60, f"Target too close to ship: {dist}px"
         travel_time = dist / LASER_SPEED
         t_fire = t - travel_time
         assert t_fire > 0.0, f"Shot fired before loop start: {t_fire}"
-        # Guarantee target cell already exists as white when the ship fires
         prior_evs = cell_events.get((target_c, r), [])
         if prior_evs and prior_evs[-1][1] is True:
             t_appear = prior_evs[-1][0]
             assert t_fire >= t_appear, (
                 f"Shot fired at ({target_c},{r}) at t={t_fire:.2f} before cell grew at t={t_appear:.2f}"
             )
-        # Verify no earlier shot hits after this fire overlaps improperly
         if shots:
             assert t_fire >= shots[-1]["t_fire"] + 0.28, (
                 f"Shots too close: {shots[-1]['t_fire']:.2f} -> {t_fire:.2f}"
@@ -238,27 +262,51 @@ for t, kind, r in raw_events:
             "dist": dist,
         })
 
-# Check seamless wrap invariant!
 assert live == initial_live, (
     f"Loop wrap mismatch!\n  Initial: {sorted(initial_live)}\n  Final:   {sorted(live)}"
 )
-print(f"Loop verified: {len(shots)} shots, {len(dynamic_slots)} dynamic slots, state wraps cleanly at {LOOP_DURATION:.1f}s")
+
+# Verify 45-deg cannon shot corridor stays completely clear before entering crater rows 10..13
+for step in range(0, 148, 4):
+    px = CANNON_MUZZLE_X + step
+    py = CANNON_MUZZLE_Y - step
+    if py < 224:  # entered crater row 13
+        break
+    c_chk = int(px // CELL)
+    r_chk = int(py // CELL)
+    for dc in (-1, 0, 1):
+        for dr in (-1, 0, 1):
+            nc, nr = c_chk + dc, r_chk + dr
+            if not (0 <= nc < COLS and 0 <= nr < ROWS):
+                continue
+            cx0, cx1 = nc * CELL, (nc + 1) * CELL
+            cy0, cy1 = nr * CELL, (nr + 1) * CELL
+            if cx0 - 4 <= px <= cx1 + 4 and cy0 - 4 <= py <= cy1 + 4:
+                assert not grid[nr][nc], (
+                    f"Cannon diagonal shot clips static block ({nc},{nr}) near ({px},{py})"
+                )
+                assert (nc, nr) not in dynamic_slots, (
+                    f"Cannon diagonal shot clips dynamic tendril ({nc},{nr}) near ({px},{py})"
+                )
+
+print(
+    f"Loop verified: {len(shots)} ship shots, {len(dynamic_slots)} dynamic slots, "
+    f"{len(CANNON_CHUNK)} crater cells, diagonal path clear, wraps at {LOOP_DURATION:.1f}s"
+)
 
 
-def pct(t_sec):
-    return f"{(t_sec / LOOP_DURATION) * 100.0:.2f}%"
+def pct(t_sec, dur=LOOP_DURATION):
+    return f"{(t_sec / dur) * 100.0:.2f}%"
 
 
 def ship_ty(row):
-    # Ship height is 20px, centered vertically inside 16px row (row*16 + 8)
-    # Using local ship vertical center at y=10 -> translateY = row*16 - 2
     return row * CELL - 2
 
 
 def build_css_keyframes():
     css = []
 
-    # 1. Ship patrol movement
+    # 1. Ship patrol movement (12.0s loop)
     ship_kf = []
     start_row = shots[0]["row"]
     ship_kf.append((0.0, ship_ty(start_row)))
@@ -277,14 +325,12 @@ def build_css_keyframes():
                 ship_kf.append((t_depart, ship_ty(prev_row)))
             if t_arrive > ship_kf[-1][0] + 0.01:
                 ship_kf.append((t_arrive, target_y))
-        # Hold steady through shot release
         t_hold = min(LOOP_DURATION - 0.05, t_fire + 0.06)
         if t_hold > ship_kf[-1][0] + 0.01:
             ship_kf.append((t_hold, target_y))
         prev_row = s["row"]
         prev_release_t = t_hold
 
-    # Return smoothly to start_row before 100%
     ret_dur = min(0.45, max(0.24, abs(shots[-1]["row"] - start_row) * 0.03 + 0.16))
     t_ret_start = max(ship_kf[-1][0] + 0.02, LOOP_DURATION - ret_dur - 0.08)
     if t_ret_start < LOOP_DURATION - 0.05:
@@ -302,7 +348,7 @@ def build_css_keyframes():
   50% { opacity: 0.35; transform: scaleX(0.55); }
 }""")
 
-    # 3. Dynamic white frontier cells (grow flash + crisp destroy snap to dark)
+    # 3. Dynamic white frontier cells (12.0s loop)
     for (c, r) in sorted(dynamic_slots):
         cls = f"dc-{c}-{r}"
         init_on = (c, r) in initial_live
@@ -313,7 +359,6 @@ def build_css_keyframes():
             if state_on == cur:
                 continue
             if state_on:
-                # Growing: pop in gently over 0.16s (dim flash -> bright white)
                 t0 = max(kf[-1][0] + 0.005, t_ev - 0.02)
                 t1 = min(LOOP_DURATION - 0.02, t_ev + 0.06)
                 t2 = min(LOOP_DURATION - 0.01, t_ev + 0.16)
@@ -321,7 +366,6 @@ def build_css_keyframes():
                 kf.append((t1, 0.45))
                 kf.append((t2, 1.0))
             else:
-                # Destroyed by laser: hold white until impact, then snap dark
                 t0 = max(kf[-1][0] + 0.005, t_ev - 0.01)
                 t1 = min(LOOP_DURATION - 0.01, t_ev + 0.05)
                 kf.append((t0, 1.0))
@@ -335,7 +379,7 @@ def build_css_keyframes():
         css.append("}")
         css.append(f".{cls} {{ animation: {cls} {LOOP_DURATION:.1f}s linear infinite; }}")
 
-    # 4. Laser bolts (linear horizontal flight from SHIP_NOSE_X to target_x)
+    # 4. Ship laser bolts (12.0s loop)
     for s in shots:
         idx = s["idx"]
         t_fire = s["t_fire"]
@@ -351,7 +395,7 @@ def build_css_keyframes():
         css.append("}")
         css.append(f".shot-{idx} {{ animation: shot-{idx} {LOOP_DURATION:.1f}s linear infinite; }}")
 
-    # 5. Pixel impact sparks (0.26s monochrome burst on hit)
+    # 5. Ship pixel impact sparks (12.0s loop)
     for s in shots:
         idx = s["idx"]
         t_hit = s["t_hit"]
@@ -365,6 +409,77 @@ def build_css_keyframes():
         css.append(f"  {pct(t_end)}, 100% {{ opacity: 0; }}")
         css.append("}")
         css.append(f".spark-{idx} {{ animation: spark-{idx} {LOOP_DURATION:.1f}s linear infinite; }}")
+
+    # 6. Bottom Heavy Cannon barrel recoil (6.0s sub-cycle)
+    css.append(f"""@keyframes cannonRecoil {{
+  0%, {pct(3.14, CANNON_CYCLE)} {{ transform: translate(0px, 0px); }}
+  {pct(3.17, CANNON_CYCLE)} {{ transform: translate(-3px, 3px); }}
+  {pct(3.45, CANNON_CYCLE)}, 100% {{ transform: translate(0px, 0px); }}
+}}""")
+    css.append(f".cannon-barrel {{ animation: cannonRecoil {CANNON_CYCLE:.1f}s ease-out infinite; }}")
+
+    # 7. Muzzle charge telegraph (2.60s -> 3.15s)
+    css.append(f"""@keyframes cannonCharge {{
+  0%, {pct(2.58, CANNON_CYCLE)} {{ opacity: 0; }}
+  {pct(2.70, CANNON_CYCLE)} {{ opacity: 0.55; }}
+  {pct(2.84, CANNON_CYCLE)} {{ opacity: 0.25; }}
+  {pct(2.96, CANNON_CYCLE)} {{ opacity: 0.85; }}
+  {pct(3.06, CANNON_CYCLE)} {{ opacity: 0.45; }}
+  {pct(3.14, CANNON_CYCLE)} {{ opacity: 1; }}
+  {pct(3.18, CANNON_CYCLE)}, 100% {{ opacity: 0; }}
+}}""")
+    css.append(f".cannon-charge {{ animation: cannonCharge {CANNON_CYCLE:.1f}s linear infinite; }}")
+
+    # 8. Heavy diagonal projectile (3.15s -> 3.55s)
+    css.append(f"""@keyframes cannonShot {{
+  0%, {pct(3.14, CANNON_CYCLE)} {{ opacity: 0; transform: translate(0px, 0px); }}
+  {pct(3.15, CANNON_CYCLE)} {{ opacity: 1; transform: translate(0px, 0px); }}
+  {pct(3.55, CANNON_CYCLE)} {{ opacity: 1; transform: translate({CANNON_DX}px, {CANNON_DY}px); }}
+  {pct(3.56, CANNON_CYCLE)}, 100% {{ opacity: 0; transform: translate({CANNON_DX}px, {CANNON_DY}px); }}
+}}""")
+    css.append(f".cannon-shot {{ animation: cannonShot {CANNON_CYCLE:.1f}s linear infinite; }}")
+
+    # 9. Big crater shockwave & debris burst (3.55s -> 4.02s)
+    css.append(f"""@keyframes cannonBlast {{
+  0%, {pct(3.54, CANNON_CYCLE)} {{ opacity: 0; }}
+  {pct(3.55, CANNON_CYCLE)} {{ opacity: 1; }}
+  {pct(3.74, CANNON_CYCLE)} {{ opacity: 0.78; }}
+  {pct(4.02, CANNON_CYCLE)}, 100% {{ opacity: 0; }}
+}}""")
+    css.append(f".cannon-blast {{ animation: cannonBlast {CANNON_CYCLE:.1f}s linear infinite; }}")
+
+    css.append(f"""@keyframes cannonRing {{
+  0%, {pct(3.54, CANNON_CYCLE)} {{ opacity: 0; transform: scale(0.75); }}
+  {pct(3.56, CANNON_CYCLE)} {{ opacity: 0.95; transform: scale(0.82); }}
+  {pct(3.76, CANNON_CYCLE)} {{ opacity: 0.55; transform: scale(1.04); }}
+  {pct(4.02, CANNON_CYCLE)}, 100% {{ opacity: 0; transform: scale(1.16); }}
+}}""")
+    css.append(
+        f".cannon-ring {{ transform-origin: {CANNON_TARGET_X}px {CANNON_TARGET_Y}px; "
+        f"animation: cannonRing {CANNON_CYCLE:.1f}s ease-out infinite; }}"
+    )
+
+    # 10. Big 16-cell crater chunk cells (6.0s sub-cycle: solid -> blasted dark -> 3-wave regrowth)
+    inner_core = {(58, 11), (59, 11), (59, 12), (60, 11), (60, 12), (58, 12)}
+    wave_times = {
+        1: (4.45, 4.75),
+        2: (4.95, 5.25),
+        3: (5.40, 5.70),
+    }
+    for (c, r) in sorted(CANNON_CHUNK):
+        cls = f"cc-{c}-{r}"
+        t_snap = 3.55 if (c, r) in inner_core else 3.59
+        w = CANNON_REGROW_WAVE[(c, r)]
+        tg0, tg2 = wave_times[w]
+        tg1 = tg0 + 0.12
+        css.append(f"@keyframes {cls} {{")
+        css.append(f"  0%, {pct(t_snap - 0.01, CANNON_CYCLE)} {{ opacity: 1; }}")
+        css.append(f"  {pct(t_snap + 0.05, CANNON_CYCLE)} {{ opacity: 0; }}")
+        css.append(f"  {pct(tg0, CANNON_CYCLE)} {{ opacity: 0; }}")
+        css.append(f"  {pct(tg1, CANNON_CYCLE)} {{ opacity: 0.45; }}")
+        css.append(f"  {pct(tg2, CANNON_CYCLE)}, 100% {{ opacity: 1; }}")
+        css.append("}")
+        css.append(f".{cls} {{ animation: {cls} {CANNON_CYCLE:.1f}s linear infinite; }}")
 
     return "\n    ".join(css)
 
@@ -412,29 +527,33 @@ for r in range(1, ROWS, 2):
         dot_elems.append(f'<circle cx="{x}" cy="{y}" r="0.9" fill="#3A3A3A" opacity="{op}"/>')
 parts.append('    <!-- Subtle grid dots -->\n    <g>\n      ' + "\n      ".join(dot_elems) + '\n    </g>\n')
 
-# Dim ghost outlines underneath dynamic frontier cells so grid structure reads when dark
+# Dim ghost outlines underneath dynamic frontier cells and cannon crater slots
 ghost_elems = []
-for (c, r) in sorted(dynamic_slots):
+for (c, r) in sorted(dynamic_slots | CANNON_CHUNK):
     x = c * CELL
     y = r * CELL
     ghost_elems.append(f'<rect x="{x + 0.5}" y="{y + 0.5}" width="{CELL - 1}" height="{CELL - 1}" fill="none" stroke="#242424" stroke-width="1"/>')
-parts.append('    <!-- Dynamic frontier ghost slots -->\n    <g>\n      ' + "\n      ".join(ghost_elems) + '\n    </g>\n')
+parts.append('    <!-- Dynamic frontier & crater ghost slots -->\n    <g>\n      ' + "\n      ".join(ghost_elems) + '\n    </g>\n')
 
-# Subtle horizontal battle-lane guides on active rows (very faint industrial radar lines)
+# Subtle horizontal battle-lane guides on active spaceship rows
 lane_elems = []
 for r in BATTLE_ROWS:
     ly = r * CELL + 8
     lane_elems.append(
         f'<line x1="{SHIP_NOSE_X + 6}" y1="{ly}" x2="{wall_col[r] * CELL}" y2="{ly}" stroke="#222222" stroke-width="1" stroke-dasharray="2 10"/>'
     )
+# Faint diagonal targeting guide from bottom cannon muzzle toward crater center
+lane_elems.append(
+    f'<line x1="{CANNON_MUZZLE_X + 6}" y1="{CANNON_MUZZLE_Y - 6}" x2="{CANNON_TARGET_X - 42}" y2="{CANNON_TARGET_Y + 42}" stroke="#232323" stroke-width="1" stroke-dasharray="2 12"/>'
+)
 parts.append('    <!-- Subtle battle-lane guides -->\n    <g>\n      ' + "\n      ".join(lane_elems) + '\n    </g>\n')
 
-# Static right-side cellular hive blocks with sparse dither edge accents
+# Static right-side cellular hive blocks (excluding animated CANNON_CHUNK cells)
 light_rects = []
 dither_rects = []
 for r in range(ROWS):
     for c in range(COLS):
-        if not grid[r][c]:
+        if not grid[r][c] or (c, r) in CANNON_CHUNK:
             continue
         x = c * CELL
         y = r * CELL
@@ -449,17 +568,23 @@ for r in range(ROWS):
 
 parts.append('    <!-- Static cellular hive -->\n    <g>\n      ' + "\n      ".join(light_rects) + '\n      ' + "\n      ".join(dither_rects) + '\n    </g>\n')
 
+# Animated 16-cell cannon crater chunk
+crater_rects = []
+for (c, r) in sorted(CANNON_CHUNK):
+    x = c * CELL
+    y = r * CELL
+    crater_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{LIGHT}" class="cc-{c}-{r}"/>')
+parts.append('    <!-- Animated cannon crater chunk -->\n    <g>\n      ' + "\n      ".join(crater_rects) + '\n    </g>\n')
+
 # Dynamic expanding/blasted white frontier cells
 dyn_rects = []
 for (c, r) in sorted(dynamic_slots):
     x = c * CELL
     y = r * CELL
-    cls = f"dc-{c}-{r}"
-    dyn_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{LIGHT}" class="{cls}"/>')
+    dyn_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{LIGHT}" class="dc-{c}-{r}"/>')
 parts.append('    <!-- Dynamic expanding frontier cells -->\n    <g>\n      ' + "\n      ".join(dyn_rects) + '\n    </g>\n')
 
-# Minesweeper neighbor counts inside static hive pockets & non-battle coastline
-# + atmospheric ASCII decay debris in the dark battle corridor (away from ship & left text)
+# Minesweeper neighbor counts inside static hive pockets & atmospheric ASCII decay debris
 name_chars = "JOHNLLOYDCANOY"
 ascii_near = ["#", "+", "*", "/", "=", "0", "1"]
 ascii_mid = [":", "+", "/", "-", ".", "0", "1"]
@@ -473,8 +598,7 @@ for r in range(ROWS):
     for c in range(41, COLS):
         if grid[r][c]:
             continue
-        # Don't draw static Minesweeper numbers inside dynamic frontier slots
-        if (c, r) in dynamic_slots:
+        if (c, r) in dynamic_slots or (c, r) in CANNON_CHUNK:
             continue
 
         x_center = c * CELL + 8
@@ -482,7 +606,6 @@ for r in range(ROWS):
         cnt = neighbors_count(c, r)
 
         if cnt > 0 and c >= 50:
-            # Avoid cluttering active battle lanes directly left of expanding tendrils
             if r in battle_row_set and c < 57:
                 continue
             mine_elems.append(
@@ -490,7 +613,6 @@ for r in range(ROWS):
             )
             continue
 
-        # Subtle atmospheric ASCII decay field between ship corridor and static hive
         if r in battle_row_set and c < 53:
             continue
         dist = min_dist_to_light(c, r, max_d=11)
@@ -521,7 +643,7 @@ cross_elems = [
 ]
 parts.append('    <!-- Technical crosshairs -->\n    <g>\n      ' + "\n      ".join(cross_elems) + '\n    </g>\n')
 
-# Laser bolts (one element per scripted shot)
+# Spaceship laser bolts
 shot_elems = []
 for s in shots:
     idx = s["idx"]
@@ -532,9 +654,9 @@ for s in shots:
         f'<rect x="{SHIP_NOSE_X}" y="{ly:.1f}" width="18" height="3" fill="{TEXT_PRIMARY}"/>'
         f'</g>'
     )
-parts.append('    <!-- Laser bolts -->\n    <g>\n      ' + "\n      ".join(shot_elems) + '\n    </g>\n')
+parts.append('    <!-- Spaceship laser bolts -->\n    <g>\n      ' + "\n      ".join(shot_elems) + '\n    </g>\n')
 
-# Monochrome pixel impact sparks (one per shot, positioned at exact target cell)
+# Spaceship pixel impact sparks
 spark_elems = []
 for s in shots:
     idx = s["idx"]
@@ -549,27 +671,77 @@ for s in shots:
         f'<rect x="{tx + 5}" y="{ty + 17}" width="3" height="3" fill="#CFCFCF"/>'
         f'</g>'
     )
-parts.append('    <!-- Impact sparks -->\n    <g>\n      ' + "\n      ".join(spark_elems) + '\n    </g>\n')
+parts.append('    <!-- Spaceship impact sparks -->\n    <g>\n      ' + "\n      ".join(spark_elems) + '\n    </g>\n')
+
+# Bottom Heavy Cannon: bunker base, recoiling 45-deg barrel, and muzzle charge telegraph
+parts.append(f'''    <!-- Bottom 1-bit pixel heavy cannon -->
+    <g>
+      <!-- Recoiling 45-deg stepped barrel -->
+      <g class="cannon-barrel">
+        <rect x="742" y="396" width="12" height="12" fill="#D4D4D4"/>
+        <rect x="748" y="390" width="12" height="12" fill="{TEXT_PRIMARY}"/>
+        <rect x="754" y="384" width="12" height="12" fill="{TEXT_PRIMARY}"/>
+        <rect x="760" y="378" width="12" height="12" fill="#E8E8E8"/>
+        <!-- Barrel bore & armor notch -->
+        <rect x="765" y="378" width="7" height="7" fill="{BG}"/>
+        <rect x="766" y="379" width="4" height="4" fill="#8A8A8A"/>
+        <rect x="752" y="394" width="4" height="4" fill="{BG}"/>
+      </g>
+      <!-- Muzzle charge telegraph -->
+      <g class="cannon-charge">
+        <rect x="{CANNON_MUZZLE_X - 4}" y="{CANNON_MUZZLE_Y - 4}" width="8" height="8" fill="{TEXT_PRIMARY}"/>
+        <rect x="{CANNON_MUZZLE_X - 8}" y="{CANNON_MUZZLE_Y - 1}" width="16" height="2" fill="#A8A8A8"/>
+        <rect x="{CANNON_MUZZLE_X - 1}" y="{CANNON_MUZZLE_Y - 8}" width="2" height="16" fill="#A8A8A8"/>
+      </g>
+      <!-- Heavy bunker base flush at y=419 -->
+      <rect x="728" y="407" width="44" height="12" fill="#B8B8B8"/>
+      <rect x="732" y="401" width="36" height="6" fill="#DCDCDC"/>
+      <rect x="738" y="397" width="22" height="4" fill="{TEXT_PRIMARY}"/>
+      <rect x="734" y="411" width="8" height="4" fill="{BG}"/>
+      <rect x="746" y="411" width="8" height="4" fill="{BG}"/>
+      <rect x="758" y="411" width="8" height="4" fill="{BG}"/>
+    </g>
+
+    <!-- Heavy diagonal cannon projectile -->
+    <g class="cannon-shot">
+      <rect x="{CANNON_MUZZLE_X - 21}" y="{CANNON_MUZZLE_Y + 13}" width="6" height="6" fill="#666666"/>
+      <rect x="{CANNON_MUZZLE_X - 13}" y="{CANNON_MUZZLE_Y + 5}" width="8" height="8" fill="#A0A0A0"/>
+      <rect x="{CANNON_MUZZLE_X - 5}" y="{CANNON_MUZZLE_Y - 5}" width="10" height="10" fill="{TEXT_PRIMARY}"/>
+    </g>
+
+    <!-- Crater impact shockwave & pixel debris -->
+    <g>
+      <g class="cannon-ring">
+        <rect x="{CANNON_TARGET_X - 30}" y="{CANNON_TARGET_Y - 30}" width="60" height="60" fill="none" stroke="{TEXT_PRIMARY}" stroke-width="2"/>
+      </g>
+      <g class="cannon-blast">
+        <rect x="{CANNON_TARGET_X - 22}" y="{CANNON_TARGET_Y - 22}" width="44" height="44" fill="none" stroke="#E8E8E8" stroke-width="1.5"/>
+        <rect x="{CANNON_TARGET_X - 42}" y="{CANNON_TARGET_Y - 12}" width="4" height="4" fill="{TEXT_PRIMARY}"/>
+        <rect x="{CANNON_TARGET_X - 46}" y="{CANNON_TARGET_Y + 14}" width="4" height="4" fill="#B8B8B8"/>
+        <rect x="{CANNON_TARGET_X - 24}" y="{CANNON_TARGET_Y - 38}" width="4" height="4" fill="#DCDCDC"/>
+        <rect x="{CANNON_TARGET_X + 18}" y="{CANNON_TARGET_Y - 36}" width="4" height="4" fill="#A8A8A8"/>
+        <rect x="{CANNON_TARGET_X + 34}" y="{CANNON_TARGET_Y - 14}" width="4" height="4" fill="{TEXT_PRIMARY}"/>
+        <rect x="{CANNON_TARGET_X + 36}" y="{CANNON_TARGET_Y + 16}" width="4" height="4" fill="#B8B8B8"/>
+        <rect x="{CANNON_TARGET_X - 18}" y="{CANNON_TARGET_Y + 34}" width="4" height="4" fill="#A8A8A8"/>
+        <rect x="{CANNON_TARGET_X + 14}" y="{CANNON_TARGET_Y + 32}" width="4" height="4" fill="#DCDCDC"/>
+      </g>
+    </g>
+''')
 
 # Patrolling 1-bit pixel spaceship pointing right (28px wide x 20px tall on 4px grid)
 parts.append(f'''    <!-- Patrolling 1-bit pixel spaceship -->
     <g transform="translate({SHIP_X}, 0)">
       <g class="ship">
-        <!-- Flickering pixel thruster -->
         <g class="thruster">
           <rect x="-6" y="8" width="6" height="4" fill="#C8C8C8"/>
           <rect x="-11" y="9" width="5" height="2" fill="#6E6E6E"/>
         </g>
-        <!-- Outer wing fins -->
         <rect x="0" y="0" width="8" height="4" fill="#B8B8B8"/>
         <rect x="0" y="16" width="8" height="4" fill="#B8B8B8"/>
-        <!-- Main fuselage -->
         <rect x="0" y="4" width="16" height="4" fill="{TEXT_PRIMARY}"/>
         <rect x="0" y="8" width="24" height="4" fill="{TEXT_PRIMARY}"/>
         <rect x="0" y="12" width="16" height="4" fill="{TEXT_PRIMARY}"/>
-        <!-- Nose cannon -->
         <rect x="24" y="8" width="4" height="4" fill="{LIGHT}"/>
-        <!-- Cockpit slit -->
         <rect x="10" y="8" width="6" height="4" fill="{BG}"/>
         <rect x="14" y="8" width="2" height="4" fill="#7A7A7A"/>
       </g>
@@ -579,15 +751,10 @@ parts.append(f'''    <!-- Patrolling 1-bit pixel spaceship -->
 # Left Swiss Spec-Sheet Content (clean & unobstructed)
 parts.append(f'''    <!-- Left Swiss Spec-Sheet Content -->
     <g>
-      <!-- Display Name Headline -->
       <text x="52" y="112" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">John Lloyd</text>
       <text x="52" y="168" class="sans" font-size="52" font-weight="600" letter-spacing="-1.6" fill="{TEXT_PRIMARY}">D. Canoy</text>
       <rect x="266" y="133" width="10" height="35" fill="{LIGHT}" class="cursor-block"/>
-
-      <!-- Sub-header -->
       <text x="52" y="200" class="mono" font-size="11.5" fill="#8E8E8E" letter-spacing="1.2">PHILIPPINES  //  @JohnLloydCanoy</text>
-
-      <!-- Hairline divider -->
       <line x1="52" y1="222" x2="490" y2="222" stroke="#2D2D2D" stroke-width="1"/>
 ''')
 
