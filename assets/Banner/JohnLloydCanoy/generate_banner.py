@@ -9,11 +9,11 @@ HEIGHT = 420
 CELL = 16
 COLS = WIDTH // CELL  # 75
 ROWS = math.ceil(HEIGHT / CELL)  # 27 (row 26 clipped cleanly at y=420)
-LOOP_DURATION = 18.0  # seconds
+LOOP_DURATION = 20.0  # seconds
 
 OUT_SVG = Path(__file__).resolve().parent / "JohnLloydCanoy.svg"
 
-# Deterministic RNG for reproducible organic layout
+# Deterministic RNG
 rng = random.Random(20261227)
 
 # Palette (monochrome Swiss / 1-bit, dark dominant)
@@ -27,221 +27,177 @@ TEXT_SECONDARY = "#DCDCDC"
 TEXT_KEY = "#7A7A7A"
 MINE_NUM = "#828282"
 
-# Spaceship geometry
+# Unit 1: Spaceship (upper & mid sky)
 SHIP_X = 594
 SHIP_NOSE_X = 622
-LASER_SPEED = 920.0  # px/s
+LASER_SPEED = 940.0
 
-# Pivoting bottom heavy cannon geometry
-CANNON_PIVOT_X = 740
+# Unit 2: Rear Pivoting Heavy Artillery Cannon (fires high arcs over rifleman)
+CANNON_PIVOT_X = 674
 CANNON_PIVOT_Y = 404
 CANNON_BARREL_LEN = 34.0
-CANNON_SHOT_SPEED = 580.0  # px/s
+CANNON_SHOT_SPEED = 620.0
+
+# Unit 3: Frontline 1-Bit Pixel Person with a Gun (bottom frontline)
+RIFLE_PIVOT_X = 826
+RIFLE_PIVOT_Y = 395
+RIFLE_BARREL_LEN = 22.0
+BULLET_SPEED = 860.0
 
 # ---------------------------------------------------------------------------
-# Organic, non-uniform white cellular landmass
+# Sculpt 1-Bit White Tentacle Monster Boss (Core + 5 Articulated Tentacles)
 # ---------------------------------------------------------------------------
-# Genuine bays, headlands & cliffs (no flat vertical wall)
-wall_col = [
-    60, 59, 58, 57, 56, 56, 56, 58, 61,  # rows 0..8   (upper headland + cove at row 8)
-    61, 60, 60, 59, 58, 58, 61, 61, 61,  # rows 9..17  (mid cliff + lower inlet)
-    61, 60, 59, 60, 60, 60, 62, 64, 65,  # rows 18..26 (lower cape tapering cleanly)
-]
-assert len(wall_col) == ROWS
+REMNANT_CELLS = set()
 
-grid = [[False for _ in range(COLS)] for _ in range(ROWS)]
+core_spans = {
+    3:  [(72, 72)],                # upper crown horn tip
+    4:  [(70, 74)],                # horn base / brow crest
+    5:  [(70, 74)],
+    6:  [(70, 74)],
+    7:  [(69, 74)],
+    8:  [(68, 74)],                # fierce upper brow
+    9:  [(68, 74)],
+    10: [(68, 74)],
+    11: [(68, 74)],
+    12: [(68, 74)],
+    13: [(68, 74)],                # main jaw / maw body
+    14: [(68, 74)],
+    15: [(68, 74)],
+    16: [(68, 74)],
+    17: [(69, 74)],
+    18: [(70, 74)],
+    19: [(70, 74)],
+    20: [(71, 74)],
+    21: [(72, 74)],                # lower spine ridge
+    22: [(72, 72)],                # lower tail barb
+}
+for r, spans in core_spans.items():
+    for c0, c1 in spans:
+        for c in range(c0, c1 + 1):
+            REMNANT_CELLS.add((c, r))
+REMNANT_CELLS.discard((71, 4))
+REMNANT_CELLS.discard((73, 4))
 
 
-def set_block(c, r, val=True):
-    if 0 <= c < COLS and 0 <= r < ROWS:
-        grid[r][c] = val
+def paint_tentacle_path(waypoints):
+    cells = set()
+    for i in range(len(waypoints) - 1):
+        c0, r0, th0 = waypoints[i]
+        c1, r1, th1 = waypoints[i + 1]
+        c, r = c0, r0
+        while (c, r) != (c1, r1):
+            dc, dr = c1 - c, r1 - r
+            th = th0 if abs(c - c0) + abs(r - r0) < (abs(dc) + abs(dr)) else th1
+            for dt in range(th):
+                rr = r + dt
+                if 0 <= c < COLS and 0 <= rr < ROWS:
+                    cells.add((c, rr))
+            if dc != 0 and abs(dc) >= abs(dr):
+                c += 1 if dc > 0 else -1
+            elif dr != 0:
+                r += 1 if dr > 0 else -1
+        for dt in range(th1):
+            rr = r1 + dt
+            if 0 <= c1 < COLS and 0 <= rr < ROWS:
+                cells.add((c1, rr))
+    return cells
 
 
-# Fill base landmass
-for r in range(ROWS):
-    for c in range(wall_col[r], COLS):
-        set_block(c, r, True)
-
-# Carve asymmetric organic dark fissures, winding fjords & varied pinholes
-# (ZERO repeated uniform 3x2 boxes!)
-organic_carves = [
-    # Upper-right diagonal zigzag crack
-    (66, 0), (66, 1), (67, 1), (68, 1), (68, 2), (69, 2), (69, 3), (70, 3), (71, 3), (71, 4),
-    # Tiny upper pinhole
-    (73, 1),
-    # Mid-upper irregular L-bend cavity (kept right of Upper crater cols 57..61)
-    (65, 5), (65, 6), (66, 6), (67, 6), (67, 7), (67, 8), (68, 8), (69, 8), (68, 7),
-    # Isolated notch near top-right edge
-    (72, 7), (73, 7), (73, 8), (74, 8),
-    # Winding central diagonal fjord / cavern (varied 1-3 cell width)
-    (66, 10), (67, 10), (68, 10), (68, 11), (69, 11), (70, 11),
-    (69, 12), (70, 12), (71, 12), (71, 13), (72, 13), (72, 14),
-    (66, 14), (67, 14), (67, 15), (68, 15),
-    # Lower-mid stepped fissure (kept clear of Middle crater rows 12..15, cols 59..64)
-    (70, 17), (71, 17), (71, 18), (72, 18), (73, 18),
-    (65, 17), (65, 18), (66, 18),
-    # Lower-right branching chasm (kept clear of Lower crater rows 19..22, cols 60..64)
-    (68, 20), (68, 21), (69, 21), (70, 21), (69, 22), (70, 22), (71, 22), (71, 23),
-    (72, 24), (73, 24), (73, 25),
-    # Scattered natural 1-2 cell dark pinholes for varied Minesweeper numbers
-    (63, 2), (72, 0), (64, 9), (74, 15), (67, 25), (68, 26), (74, 21), (64, 24),
-]
-for c, r in organic_carves:
-    set_block(c, r, False)
-
-# Small detached 1-2 cell floating white islands near coastline (away from cannon paths & battle rows)
-floating_islands = [
-    (55, 0), (56, 0), (54, 3), (59, 25), (60, 26),
-]
-for c, r in floating_islands:
-    # Keep strictly clear of cannon shot angles checked below
-    set_block(c, r, True)
-
-# ---------------------------------------------------------------------------
-# 3 Distinct Irregular Cannon Crater Chunks + Slow BFS Cell-by-Cell Recovery
-# ---------------------------------------------------------------------------
-# Each crater is a unique jagged asymmetric shape (12-15 cells)
-CANNON_TARGETS = [
-    {
-        "idx": 0,
-        "name": "upper",
-        "t_hit": 2.40,
-        "target_x": 944,
-        "target_y": 96,
-        "cells": {
-            (58, 4), (59, 4), (60, 4),
-            (57, 5), (58, 5), (59, 5), (60, 5), (61, 5),
-            (57, 6), (58, 6), (59, 6), (60, 6),
-            (58, 7), (59, 7),
-        },
-    },
-    {
-        "idx": 1,
-        "name": "middle",
-        "t_hit": 8.40,
-        "target_x": 984,
-        "target_y": 224,
-        "cells": {
-            (60, 12), (61, 12), (62, 12), (63, 12),
-            (59, 13), (60, 13), (61, 13), (62, 13), (63, 13), (64, 13),
-            (59, 14), (60, 14), (61, 14), (62, 14),
-            (61, 15), (62, 15),
-        },
-    },
-    {
-        "idx": 2,
-        "name": "lower",
-        "t_hit": 14.40,
-        "target_x": 992,
-        "target_y": 336,
-        "cells": {
-            (61, 19), (62, 19), (63, 19),
-            (60, 20), (61, 20), (62, 20), (63, 20), (64, 20),
-            (60, 21), (61, 21), (62, 21), (63, 21),
-            (61, 22), (62, 22),
-        },
-    },
+tentacle_defs = [
+    # T0: Upper Crown Tentacle
+    [
+        (70, 5, 3), (67, 5, 3), (65, 4, 3), (63, 3, 2),
+        (61, 2, 2), (59, 1, 2), (57, 1, 2), (55, 2, 1),
+        (53, 3, 1), (52, 4, 1), (53, 5, 1),
+    ],
+    # T1: Upper-Mid Whip Tentacle
+    [
+        (68, 8, 3), (66, 8, 2), (64, 9, 2), (62, 8, 2),
+        (60, 7, 2), (58, 7, 2), (56, 8, 1), (54, 9, 1),
+        (52, 8, 1), (50, 7, 1),
+    ],
+    # T2: Central Main Tentacle
+    [
+        (68, 12, 3), (66, 12, 3), (64, 13, 3), (62, 13, 2),
+        (60, 12, 2), (58, 11, 2), (56, 12, 2), (54, 13, 2),
+        (52, 13, 1), (50, 14, 1), (49, 15, 1),
+    ],
+    # T3: Lower-Mid Grasping Tentacle
+    [
+        (68, 16, 3), (66, 16, 3), (64, 17, 2), (62, 18, 2),
+        (60, 19, 2), (58, 18, 2), (56, 17, 2), (54, 18, 1),
+        (52, 19, 1), (52, 20, 1),
+    ],
+    # T4: Bottom Floor Crawler
+    [
+        (70, 19, 2), (67, 20, 2), (65, 21, 2), (63, 22, 2),
+        (61, 23, 2), (59, 22, 2), (57, 23, 1), (56, 24, 1),
+    ],
 ]
 
-# Ensure every crater cell lies inside solid white grid and craters are disjoint
-ALL_CRATER_CELLS = set()
-for ct in CANNON_TARGETS:
-    for c, r in ct["cells"]:
-        assert grid[r][c], f"Crater {ct['name']} cell ({c},{r}) must lie inside white hive"
-        assert (c, r) not in ALL_CRATER_CELLS, f"Overlapping crater cell ({c},{r})"
-        ALL_CRATER_CELLS.add((c, r))
+nubs_map = {
+    0: [(66, 3), (62, 4), (58, 0)],
+    1: [(65, 10), (59, 9), (55, 7)],
+    2: [(65, 15), (61, 11), (57, 14), (55, 11)],
+    3: [(65, 19), (59, 20), (55, 16)],
+    4: [(66, 23), (62, 24), (58, 21)],
+}
 
-# Compute exact cannon aim angle, muzzle point & flight timing for each target
-for ct in CANNON_TARGETS:
-    dx_p = ct["target_x"] - CANNON_PIVOT_X
-    dy_p = ct["target_y"] - CANNON_PIVOT_Y
-    rad = math.atan2(dy_p, dx_p)
-    ct["angle_deg"] = math.degrees(rad)
-    ct["mx"] = CANNON_PIVOT_X + CANNON_BARREL_LEN * math.cos(rad)
-    ct["my"] = CANNON_PIVOT_Y + CANNON_BARREL_LEN * math.sin(rad)
-    shot_dist = math.hypot(ct["target_x"] - ct["mx"], ct["target_y"] - ct["my"])
-    ct["shot_dist"] = shot_dist
-    ct["travel_time"] = shot_dist / CANNON_SHOT_SPEED
-    ct["t_fire"] = ct["t_hit"] - ct["travel_time"]
-    ct["dx"] = ct["target_x"] - ct["mx"]
-    ct["dy"] = ct["target_y"] - ct["my"]
+tentacle_owner = {}  # (c, r) -> tentacle index 0..4
+TENTACLE_CELLS = set()
+for t_idx, wp in enumerate(tentacle_defs):
+    tc = paint_tentacle_path(wp)
+    for nc, nr in nubs_map.get(t_idx, []):
+        if any((nc + dc, nr + dr) in tc for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+            tc.add((nc, nr))
+    for cr in tc:
+        if cr not in REMNANT_CELLS and cr not in tentacle_owner:
+            tentacle_owner[cr] = t_idx
+    TENTACLE_CELLS |= tc
 
-# Compute BFS regrowth schedule for each crater:
-# Holds completely dark for 3.2s, then slowly recovers cell-by-cell over ~6.2s from rim inward
-CRATER_HOLD_DARK = 3.2
-CRATER_REGROW_SPAN = 6.2
-CRATER_CELL_INFO = {}  # (c, r) -> dict(t_blast, t_regrow_start, t_regrow_end)
+ERODABLE_CELLS = TENTACLE_CELLS - REMNANT_CELLS
+ALL_WHITE = REMNANT_CELLS | ERODABLE_CELLS
+grid = [[(c, r) in ALL_WHITE for c in range(COLS)] for r in range(ROWS)]
 
-for ct in CANNON_TARGETS:
-    cells = ct["cells"]
-    t_hit = ct["t_hit"]
-    # BFS from permanent white rim cells bordering the crater
-    dist_bfs = {}
-    q = deque()
-    for (c, r) in sorted(cells):
-        for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            nc, nr = c + dc, r + dr
-            if 0 <= nc < COLS and 0 <= nr < ROWS and grid[nr][nc] and (nc, nr) not in cells:
-                dist_bfs[(c, r)] = 0
-                q.append((c, r))
-                break
-    while q:
-        c, r = q.popleft()
-        for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            nc, nr = c + dc, r + dr
-            if (nc, nr) in cells and (nc, nr) not in dist_bfs:
-                dist_bfs[(nc, nr)] = dist_bfs[(c, r)] + 1
-                q.append((nc, nr))
-    assert set(dist_bfs.keys()) == cells, f"Crater {ct['name']} has cells disconnected from white rim"
+# Strict 4-neighbor BFS from monster core across all 5 tentacles
+bfs_dist = {}
+q = deque()
+for cr in sorted(REMNANT_CELLS):
+    bfs_dist[cr] = 0
+    q.append(cr)
+while q:
+    c, r = q.popleft()
+    for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        nc, nr = c + dc, r + dr
+        if (nc, nr) in ALL_WHITE and (nc, nr) not in bfs_dist:
+            bfs_dist[(nc, nr)] = bfs_dist[(c, r)] + 1
+            q.append((nc, nr))
+disconnected = ALL_WHITE - set(bfs_dist.keys())
+assert not disconnected, f"Disconnected tentacle pixels: {sorted(disconnected)}"
 
-    # Sort cells by BFS layer + small deterministic jitter so recovery looks organic cell-by-cell
-    ordered = sorted(cells, key=lambda cr: (dist_bfs[cr], rng.random()))
-    n = len(ordered)
-    for rank, (c, r) in enumerate(ordered):
-        cx = c * CELL + 8
-        cy = r * CELL + 8
-        rad_d = math.hypot(cx - ct["target_x"], cy - ct["target_y"])
-        t_blast = t_hit + rad_d * 0.0012
-        # Staggered cell-by-cell start across CRATER_REGROW_SPAN
-        frac = rank / max(1, n - 1)
-        t_regrow_start = t_hit + CRATER_HOLD_DARK + frac * CRATER_REGROW_SPAN
-        t_regrow_end = t_regrow_start + 0.42
-        CRATER_CELL_INFO[(c, r)] = {
-            "crater": ct["idx"],
-            "t_blast": t_blast,
-            "t_regrow_start": t_regrow_start,
-            "t_regrow_end": t_regrow_end,
-            "bfs": dist_bfs[(c, r)],
-        }
-
-
-def neighbors_count(c, r):
-    cnt = 0
-    for dr in (-1, 0, 1):
-        for dc in (-1, 0, 1):
-            if dr == 0 and dc == 0:
-                continue
-            nc, nr = c + dc, r + dr
-            if 0 <= nc < COLS and 0 <= nr < ROWS and grid[nr][nc]:
-                cnt += 1
-    return cnt
-
-
-def min_dist_to_light(c, r, max_d=11):
-    best = max_d + 1
-    for dr in range(-max_d, max_d + 1):
-        nr = r + dr
-        if nr < 0 or nr >= ROWS:
-            continue
-        for dc in range(-max_d, max_d + 1):
-            nc = c + dc
-            if nc < 0 or nc >= COLS:
-                continue
-            if grid[nr][nc]:
-                d = math.hypot(dc, dr)
-                if d < best:
-                    best = d
-    return best
+# Precompute shoulder pivot, mid-joint pivot & base/tip partition per tentacle
+tent_info = []
+for k in range(5):
+    k_cells = [cr for cr, ow in tentacle_owner.items() if ow == k]
+    root_cells = [cr for cr in k_cells if bfs_dist[cr] == 1] or k_cells
+    sc = sum(c for c, _ in root_cells) / len(root_cells)
+    sr = sum(r for _, r in root_cells) / len(root_cells)
+    max_b = max(bfs_dist[cr] for cr in k_cells)
+    mid_b = max(2, max_b // 2)
+    mid_cells = [cr for cr in k_cells if bfs_dist[cr] == mid_b] or k_cells
+    mc = sum(c for c, _ in mid_cells) / len(mid_cells)
+    mr = sum(r for _, r in mid_cells) / len(mid_cells)
+    base_cells = sorted(cr for cr in k_cells if bfs_dist[cr] <= mid_b)
+    tip_cells = sorted(cr for cr in k_cells if bfs_dist[cr] > mid_b)
+    tent_info.append({
+        "idx": k,
+        "sx": round(sc * CELL + 12, 1),  # right/inner side of root cell near core
+        "sy": round(sr * CELL + 8, 1),
+        "mx": round(mc * CELL + 8, 1),
+        "my": round(mr * CELL + 8, 1),
+        "base": base_cells,
+        "tip": tip_cells,
+    })
 
 
 def is_edge_light_cell(c, r):
@@ -254,442 +210,424 @@ def is_edge_light_cell(c, r):
     return False
 
 
-# ---------------------------------------------------------------------------
-# Deterministic cyclic simulation: spaceship vs. expanding white tendrils
-# ---------------------------------------------------------------------------
-# 5 lanes strictly disjoint from crater bands (4..7, 12..15, 19..22)
-BATTLE_ROWS = [2, 8, 11, 17, 23]
-for r in BATTLE_ROWS:
-    assert grid[r][wall_col[r]], f"Battle row {r} anchor ({wall_col[r]},{r}) not solid"
+def neighbors_count(c, r, cell_set):
+    cnt = 0
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr == 0 and dc == 0:
+                continue
+            if (c + dc, r + dr) in cell_set:
+                cnt += 1
+    return cnt
 
-initial_live = {
-    (wall_col[2] - 1, 2), (wall_col[2] - 2, 2),
-    (wall_col[8] - 1, 8),
-    (wall_col[11] - 1, 11), (wall_col[11] - 2, 11),
-    (wall_col[17] - 1, 17),
-    (wall_col[23] - 1, 23),
-}
 
-# Script balanced grow & hit events across t in (0, 18.0) returning cleanly to initial_live
-raw_events = [
-    # Cycle 1 (0..6s)
-    (0.55, "hit", 2),    # 2: 2 -> 1
-    (0.75, "grow", 8),   # 8: 1 -> 2
-    (1.25, "hit", 11),   # 11: 2 -> 1
-    (1.45, "grow", 17),  # 17: 1 -> 2
-    (1.98, "hit", 8),    # 8: 2 -> 1
-    (2.20, "grow", 23),  # 23: 1 -> 2
-    (2.75, "hit", 17),   # 17: 2 -> 1
-    (3.05, "grow", 2),   # 2: 1 -> 2
-    (3.52, "hit", 23),   # 23: 2 -> 1
-    (3.85, "grow", 11),  # 11: 1 -> 2
-    (4.38, "hit", 2),    # 2: 2 -> 1
-    (4.75, "grow", 2),   # 2: 1 -> 2
-    (5.28, "hit", 11),   # 11: 2 -> 1
-    # Cycle 2 (6..12s)
-    (5.95, "grow", 17),  # 17: 1 -> 2
-    (6.48, "hit", 2),    # 2: 2 -> 1
-    (6.85, "grow", 8),   # 8: 1 -> 2
-    (7.35, "hit", 17),   # 17: 2 -> 1
-    (7.72, "grow", 11),  # 11: 1 -> 2
-    (8.22, "hit", 8),    # 8: 2 -> 1
-    (8.62, "grow", 23),  # 23: 1 -> 2
-    (9.18, "hit", 11),   # 11: 2 -> 1
-    (9.60, "grow", 11),  # 11: 1 -> 2
-    (10.12, "hit", 23),  # 23: 2 -> 1
-    (10.55, "grow", 2),  # 2: 1 -> 2
-    (11.12, "hit", 11),  # 11: 2 -> 1
-    # Cycle 3 (12..18s — returns cleanly to initial_live)
-    (11.65, "grow", 2),  # 2: 2 -> 3
-    (12.22, "hit", 2),   # 2: 3 -> 2
-    (12.75, "grow", 8),  # 8: 1 -> 2
-    (13.30, "hit", 8),   # 8: 2 -> 1
-    (13.95, "grow", 11), # 11: 1 -> 2
-    (14.60, "grow", 17), # 17: 1 -> 2
-    (15.25, "hit", 17),  # 17: 2 -> 1
-    (15.85, "grow", 23), # 23: 1 -> 2
-    (16.55, "hit", 23),  # 23: 2 -> 1
+# ---------------------------------------------------------------------------
+# Continuous Non-Stop Tug-of-War Simulation (0.0s -> 20.0s)
+# ---------------------------------------------------------------------------
+alive = set(ALL_WHITE)
+cell_events = {cr: [] for cr in ERODABLE_CELLS}  # cr -> list[(t, bool)]
+regrow_log = []  # list of timestamps where >=1 cell regrew
+
+
+def kill_cell(cr, t):
+    if cr in alive and cr in ERODABLE_CELLS:
+        alive.remove(cr)
+        cell_events[cr].append((t, False))
+        return True
+    return False
+
+
+def grow_cell(cr, t):
+    if cr not in alive and cr in ERODABLE_CELLS:
+        alive.add(cr)
+        cell_events[cr].append((t, True))
+        return True
+    return False
+
+
+# Non-stop firing schedules across FULL 0.0s..20.0s (ZERO pauses!)
+cannon_targets_cycle = [
+    (968, 68,  42),  # T0 upper
+    (984, 212, 44),  # T2 central root
+    (1028, 114, 44), # T0/T1 roots
+    (1040, 232, 44), # T2/T3 roots
+    (992, 138, 42),  # T1/T2 mid
+    (1036, 178, 44), # T2/T3 mid (high arc over rifleman)
 ]
+cannon_times = [1.80, 5.10, 8.40, 11.70, 15.00, 18.30]
+cannon_plan = []
+for idx, (th, (tx, ty, rad_px)) in enumerate(zip(cannon_times, cannon_targets_cycle)):
+    dx_p, dy_p = tx - CANNON_PIVOT_X, ty - CANNON_PIVOT_Y
+    rad = math.atan2(dy_p, dx_p)
+    mx = CANNON_PIVOT_X + CANNON_BARREL_LEN * math.cos(rad)
+    my = CANNON_PIVOT_Y + CANNON_BARREL_LEN * math.sin(rad)
+    dx, dy = tx - mx, ty - my
+    dist = math.hypot(dx, dy)
+    tf = th - dist / CANNON_SHOT_SPEED
+    for x_chk in (804, 816, 828, 840, 856):
+        y_line = CANNON_PIVOT_Y + dy_p * ((x_chk - CANNON_PIVOT_X) / dx_p)
+        assert y_line < 372, f"Cannon shot {idx} clips rifleman at x={x_chk}: y={y_line:.1f}"
+    cannon_plan.append({
+        "idx": idx, "t_fire": tf, "t_hit": th, "tx": tx, "ty": ty,
+        "mx": mx, "my": my, "dx": dx, "dy": dy, "angle_deg": math.degrees(rad), "radius": rad_px,
+    })
 
-raw_events.sort(key=lambda e: e[0])
-live = set(initial_live)
-cell_events = {}
-shots = []
-dynamic_slots = set(initial_live)
+# Spaceship: every ~0.60s across 0.45s -> 19.55s (33 shots!)
+ship_times = [round(0.45 + i * 0.595, 2) for i in range(33) if 0.45 + i * 0.595 <= 19.55]
+ship_pref_rows = [14, 8, 3, 12, 7, 2, 13, 8, 4, 11, 6, 13, 9, 5, 12, 8]
 
-prev_t = -1.0
-for t, kind, r in raw_events:
-    assert 0.0 < t < LOOP_DURATION, f"Event time out of bounds: {t}"
-    assert t > prev_t, f"Events must be strictly ordered: {t} <= {prev_t}"
-    prev_t = t
+# Rifleman: every ~0.48s across 0.35s -> 19.55s (41 shots!)
+rifle_times = [round(0.35 + i * 0.48, 2) for i in range(41) if 0.35 + i * 0.48 <= 19.55]
+rifle_pref_rows = [24, 19, 23, 17, 22, 18, 23, 17, 21, 18, 22, 20, 17, 21, 18, 20]
 
-    row_cols = sorted(c for (c, rr) in live if rr == r)
-    if kind == "grow":
-        next_c = (row_cols[0] - 1) if row_cols else (wall_col[r] - 1)
-        assert next_c >= 54, f"Row {r} expanded too far left: col={next_c}"
-        assert (next_c + 1, r) in live or grid[r][next_c + 1], "Disconnected growth"
-        live.add((next_c, r))
-        dynamic_slots.add((next_c, r))
-        cell_events.setdefault((next_c, r), []).append((t, True))
-    elif kind == "hit":
-        assert row_cols, f"No white cell to shoot on row {r} at t={t}"
-        target_c = row_cols[0]
-        target_x = target_c * CELL
-        dist = target_x - SHIP_NOSE_X
-        assert dist > 60, f"Target too close to ship: {dist}px"
-        travel_time = dist / LASER_SPEED
-        t_fire = t - travel_time
-        assert t_fire > 0.0, f"Shot fired before loop start: {t_fire}"
-        prior_evs = cell_events.get((target_c, r), [])
-        if prior_evs and prior_evs[-1][1] is True:
-            t_appear = prior_evs[-1][0]
-            assert t_fire >= t_appear, (
-                f"Shot fired at ({target_c},{r}) at t={t_fire:.2f} before cell grew at t={t_appear:.2f}"
-            )
-        if shots:
-            assert t_fire >= shots[-1]["t_fire"] + 0.30, (
-                f"Shots too close: {shots[-1]['t_fire']:.2f} -> {t_fire:.2f}"
-            )
-        live.remove((target_c, r))
-        cell_events.setdefault((target_c, r), []).append((t, False))
-        shots.append({
-            "idx": len(shots),
-            "t_fire": t_fire,
-            "t_hit": t,
-            "row": r,
-            "col": target_c,
-            "target_x": target_x,
-            "dist": dist,
+# Normal slow regrowth ticks (every 0.45s from 0.80s to 14.75s)
+slow_regrow_ticks = [round(0.80 + i * 0.45, 2) for i in range(32) if 0.80 + i * 0.45 < 14.95]
+# Fast overdrive surge regrowth ticks (every 0.20s from 15.05s to 19.55s)
+surge_regrow_ticks = [round(15.05 + i * 0.20, 2) for i in range(25) if 15.05 + i * 0.20 <= 19.60]
+
+# Unified chronological event queue
+sim_events = []
+for cp in cannon_plan:
+    sim_events.append((cp["t_hit"], 0, "cannon", cp))
+for i, th in enumerate(ship_times):
+    sim_events.append((th, 1, "ship", ship_pref_rows[i % len(ship_pref_rows)]))
+for i, th in enumerate(rifle_times):
+    sim_events.append((th, 2, "rifle", rifle_pref_rows[i % len(rifle_pref_rows)]))
+for t in slow_regrow_ticks:
+    sim_events.append((t, 3, "grow_slow", None))
+for t in surge_regrow_ticks:
+    sim_events.append((t, 4, "grow_surge", None))
+sim_events.sort(key=lambda e: (e[0], e[1]))
+
+ship_shots, rifle_shots, cannon_shots = [], [], []
+min_tent_alive = len(ERODABLE_CELLS)
+min_tent_t = 0.0
+
+for t, _, kind, payload in sim_events:
+    if kind == "cannon":
+        cp = payload
+        tx, ty, rad_px = cp["tx"], cp["ty"], cp["radius"]
+        is_surge = t >= 15.0
+        for cr in list(alive):
+            if cr not in ERODABLE_CELLS:
+                continue
+            cx, cy = cr[0] * CELL + 8, cr[1] * CELL + 8
+            eff_r = rad_px * (0.48 if is_surge else 1.0)
+            if math.hypot(cx - tx, cy - ty) <= eff_r + rng.uniform(-4, 5):
+                kill_cell(cr, t)
+        cannon_shots.append(cp)
+
+    elif kind == "ship":
+        pref_r = payload
+        is_surge = t >= 15.0
+        cand = [(c, r) for (c, r) in alive if (c, r) in ERODABLE_CELLS and 0 <= r <= 15]
+        if cand:
+            on_row = [(c, r) for (c, r) in cand if r == pref_r]
+            tc, tr = min(on_row, key=lambda cr: cr[0]) if on_row else min(cand, key=lambda cr: (abs(cr[1] - pref_r), cr[0]))
+            max_bite = 1 if is_surge else 5
+            bite = [
+                (c, r) for (c, r) in list(alive)
+                if (c, r) in ERODABLE_CELLS and abs(r - tr) <= 1 and tc <= c <= tc + (0 if is_surge else 1)
+            ]
+            for cr in bite[:max_bite]:
+                kill_cell(cr, t)
+        else:
+            # All upper tentacles gone — keep firing straight at monster's upper brow!
+            tc, tr = 68, (pref_r if 8 <= pref_r <= 14 else 10)
+        tx = tc * CELL
+        dist = tx - SHIP_NOSE_X
+        t_fire = max(0.02, t - dist / LASER_SPEED)
+        ship_shots.append({
+            "idx": len(ship_shots), "t_fire": t_fire, "t_hit": t,
+            "row": tr, "col": tc, "target_x": tx, "dist": dist,
         })
 
-assert live == initial_live, (
-    f"Loop wrap mismatch!\n  Initial: {sorted(initial_live)}\n  Final:   {sorted(live)}"
-)
+    elif kind == "rifle":
+        pref_r = payload
+        is_surge = t >= 15.0
+        cand = [(c, r) for (c, r) in alive if (c, r) in ERODABLE_CELLS and 16 <= r <= 26]
+        if cand:
+            on_row = [(c, r) for (c, r) in cand if r == pref_r]
+            tc, tr = min(on_row, key=lambda cr: cr[0]) if on_row else min(cand, key=lambda cr: (abs(cr[1] - pref_r), cr[0]))
+            max_bite = 1 if is_surge else 5
+            bite = [
+                (c, r) for (c, r) in list(alive)
+                if (c, r) in ERODABLE_CELLS and abs(r - tr) <= 1 and tc <= c <= tc + (0 if is_surge else 1)
+            ]
+            for cr in bite[:max_bite]:
+                kill_cell(cr, t)
+        else:
+            # All lower tentacles gone — keep peppering monster's lower jaw/body!
+            tc, tr = 69, (pref_r if 16 <= pref_r <= 19 else 17)
+        tx, ty = tc * CELL + 8, tr * CELL + 8
+        dx_r, dy_r = tx - RIFLE_PIVOT_X, ty - RIFLE_PIVOT_Y
+        rad = math.atan2(dy_r, dx_r)
+        mx = RIFLE_PIVOT_X + RIFLE_BARREL_LEN * math.cos(rad)
+        my = RIFLE_PIVOT_Y + RIFLE_BARREL_LEN * math.sin(rad)
+        dx, dy = tx - mx, ty - my
+        t_fire = max(0.02, t - math.hypot(dx, dy) / BULLET_SPEED)
+        rifle_shots.append({
+            "idx": len(rifle_shots), "t_fire": t_fire, "t_hit": t,
+            "row": tr, "col": tc, "tx": tx, "ty": ty,
+            "mx": mx, "my": my, "dx": dx, "dy": dy, "angle_deg": math.degrees(rad),
+        })
 
-# ---------------------------------------------------------------------------
-# Strict clearance check for ALL 3 cannon trajectories
-# ---------------------------------------------------------------------------
-for ct in CANNON_TARGETS:
-    steps = int(ct["shot_dist"] // 4)
-    for step in range(4, steps):
-        frac = (step * 4) / ct["shot_dist"]
-        px = ct["mx"] + ct["dx"] * frac
-        py = ct["my"] + ct["dy"] * frac
-        c_chk = int(px // CELL)
-        r_chk = int(py // CELL)
-        # Stop checking once the projectile enters its own target crater cells
-        if (c_chk, r_chk) in ct["cells"]:
-            break
-        for dc in (-1, 0, 1):
-            for dr in (-1, 0, 1):
-                nc, nr = c_chk + dc, r_chk + dr
-                if not (0 <= nc < COLS and 0 <= nr < ROWS):
-                    continue
-                if (nc, nr) in ct["cells"]:
-                    continue
-                cx0, cx1 = nc * CELL, (nc + 1) * CELL
-                cy0, cy1 = nr * CELL, (nr + 1) * CELL
-                if cx0 - 3 <= px <= cx1 + 3 and cy0 - 3 <= py <= cy1 + 3:
-                    assert not grid[nr][nc], (
-                        f"Cannon shot {ct['name']} clips static block ({nc},{nr}) near ({px:.1f},{py:.1f})"
-                    )
-                    assert (nc, nr) not in dynamic_slots, (
-                        f"Cannon shot {ct['name']} clips dynamic tendril ({nc},{nr}) near ({px:.1f},{py:.1f})"
-                    )
+    elif kind == "grow_slow":
+        # Continuous slow connected regrowth (2 cells per tick — ~3x slower than 3-unit fire!)
+        frontier = [
+            cr for cr in (ERODABLE_CELLS - alive)
+            if any((cr[0] + dc, cr[1] + dr) in alive for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+        ]
+        if frontier:
+            frontier.sort(key=lambda cr: (bfs_dist[cr], rng.random()))
+            grew = 0
+            for cr in frontier[:2]:
+                if grow_cell(cr, t):
+                    grew += 1
+            if grew:
+                regrow_log.append(t)
 
-# ---------------------------------------------------------------------------
-# Ambient living edge cells (slowly shift along fissures/coastline)
-# ---------------------------------------------------------------------------
-ambient_candidates = []
-for r in range(ROWS):
-    for c in range(62, COLS):
-        if grid[r][c] and (c, r) not in ALL_CRATER_CELLS and is_edge_light_cell(c, r):
-            ambient_candidates.append((c, r))
-rng.shuffle(ambient_candidates)
-AMBIENT_CELLS = ambient_candidates[:20]
+    elif kind == "grow_surge":
+        # Overdrive rage surge: expand all connected dark frontier cells outward rapidly!
+        frontier = [
+            cr for cr in (ERODABLE_CELLS - alive)
+            if any((cr[0] + dc, cr[1] + dr) in alive for dc, dr in ((-1, 0), (1, 0), (0, -1), (0, 1)))
+        ]
+        grew = 0
+        for cr in frontier:
+            if grow_cell(cr, t):
+                grew += 1
+        if grew:
+            regrow_log.append(t)
+
+    if 13.0 <= t <= 15.2:
+        tent_alive = len(alive & ERODABLE_CELLS)
+        if tent_alive < min_tent_alive:
+            min_tent_alive = tent_alive
+            min_tent_t = t
+
+# Seamless final wrap: any tentacle cells still dark after t=19.60 recover cleanly by t=19.78
+leftover = sorted(ERODABLE_CELLS - alive)
+for cr in leftover:
+    grow_cell(cr, 19.68 + rng.uniform(0.0, 0.08))
+if leftover:
+    regrow_log.append(19.70)
+
+# Strict invariants verification
+assert alive == ALL_WHITE, f"Wrap mismatch: {len(alive)} vs {len(ALL_WHITE)}"
+climax_ratio = min_tent_alive / len(ERODABLE_CELLS)
+max_ship_gap = max(ship_times[i + 1] - ship_times[i] for i in range(len(ship_times) - 1))
+max_rifle_gap = max(rifle_times[i + 1] - rifle_times[i] for i in range(len(rifle_times) - 1))
+max_cannon_gap = max(cannon_times[i + 1] - cannon_times[i] for i in range(len(cannon_times) - 1))
+assert max_ship_gap <= 0.80, f"Ship gap too big: {max_ship_gap}"
+assert max_rifle_gap <= 0.65, f"Rifle gap too big: {max_rifle_gap}"
+assert max_cannon_gap <= 3.50, f"Cannon gap too big: {max_cannon_gap}"
+assert climax_ratio <= 0.25, f"Tentacles didn't shrink enough at climax: {climax_ratio:.1%} at t={min_tent_t:.2f}s"
+# Verify continuous recovery (at least 1 regrow in every 2.0s window across 1.0..19.5s)
+for w0 in [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0, 17.0]:
+    assert any(w0 <= rt < w0 + 2.0 for rt in regrow_log), f"Recovery paused in [{w0}, {w0+2.0})s"
+
+# Quantize multi-transition cell timelines into shared CSS classes for compact SVG
+cell_class_map = {}
+class_timings = {}  # tuple[(t_q, state)] -> cls_name
+for cr in sorted(ERODABLE_CELLS):
+    raw = cell_events[cr]
+    # Remove redundant consecutive same-state events & quantize to 0.12s
+    clean = []
+    cur_state = True  # all cells start WHITE at t=0.0
+    for t_ev, st in raw:
+        tq = round(max(0.08, min(19.76, t_ev)) / 0.12) * 0.12
+        tq = round(tq, 2)
+        if st == cur_state:
+            continue
+        if clean and tq <= clean[-1][0] + 0.10:
+            # Drop ultra-rapid flicker inside single quantization bin
+            clean.pop()
+            cur_state = not cur_state
+            continue
+        clean.append((tq, st))
+        cur_state = st
+    # Ensure cell ends WHITE at loop wrap
+    if not cur_state:
+        clean.append((19.78, True))
+    key = tuple(clean)
+    if key not in class_timings:
+        class_timings[key] = f"tc-{len(class_timings)}"
+    cell_class_map[cr] = class_timings[key]
 
 print(
-    f"Loop verified: {len(shots)} ship shots, {len(dynamic_slots)} dynamic slots, "
-    f"{len(ALL_CRATER_CELLS)} crater cells across 3 targets, {len(AMBIENT_CELLS)} ambient living cells, "
-    f"all 3 cannon paths clear, wraps at {LOOP_DURATION:.1f}s"
+    f"Non-stop boss verified ({LOOP_DURATION:.1f}s): {len(ERODABLE_CELLS)} tentacle cells, "
+    f"climax={min_tent_alive} ({climax_ratio:.1%} at t={min_tent_t:.2f}s), "
+    f"{len(ship_shots)} ship / {len(rifle_shots)} rifle / {len(cannon_shots)} cannon shots, "
+    f"regrow ticks={len(regrow_log)}, anim classes={len(class_timings)}, leftover wrapped={len(leftover)}"
 )
 
 
 def pct(t_sec, dur=LOOP_DURATION):
-    return f"{((t_sec % dur) / dur) * 100.0:.2f}%"
+    return f"{(t_sec / dur) * 100.0:.2f}%"
 
 
 def ship_ty(row):
     return row * CELL - 2
 
 
-def cyclic_cell_keyframes(t_blast, t_regrow_start, t_regrow_end, dur=LOOP_DURATION):
-    """Build exact 0%..100% opacity keyframes for a cell that snaps dark at t_blast,
-    stays dark until t_regrow_start, fades in to t_regrow_end, wrapping seamlessly across 0/dur."""
-    # Sample keyframes as (t_mod, opacity) sorted by t_mod
-    pts = [
-        (t_blast % dur, 1.0),
-        ((t_blast + 0.06) % dur, 0.0),
-        (t_regrow_start % dur, 0.0),
-        ((t_regrow_start + 0.16) % dur, 0.42),
-        (t_regrow_end % dur, 1.0),
-    ]
-
-    def eval_opacity(t_query):
-        # Evaluate distance forward modulo dur from each event point
-        t_q = t_query % dur
-        # Check intervals relative to unwrapped timeline [0, dur)
-        def in_arc(a, b, x):
-            a %= dur
-            b %= dur
-            if a <= b:
-                return a <= x < b
-            return x >= a or x < b
-
-        if in_arc(t_blast, t_blast + 0.06, t_q):
-            return 0.5
-        if in_arc(t_blast + 0.06, t_regrow_start, t_q):
-            return 0.0
-        if in_arc(t_regrow_start, t_regrow_end, t_q):
-            # Linear fade fraction inside [t_regrow_start, t_regrow_end)
-            elapsed = (t_q - (t_regrow_start % dur)) % dur
-            span = (t_regrow_end - t_regrow_start)
-            return min(1.0, max(0.0, elapsed / span))
-        return 1.0
-
-    op0 = eval_opacity(0.0)
-    # Deduplicate/sort cleanly in (0, dur)
-    sorted_pts = sorted(pts, key=lambda p: p[0])
-    out = [(0.0, op0)]
-    for t_m, op in sorted_pts:
-        if 0.02 < t_m < dur - 0.02:
-            if t_m > out[-1][0] + 0.01:
-                out.append((t_m, op))
-    out.append((dur, op0))
-    return out
-
-
 def build_css_keyframes():
     css = []
 
-    # 1. Ship patrol movement (18.0s loop)
-    ship_kf = []
-    start_row = shots[0]["row"]
-    ship_kf.append((0.0, ship_ty(start_row)))
-
-    prev_row = start_row
-    prev_release_t = 0.0
-    for s in shots:
-        target_y = ship_ty(s["row"])
-        t_fire = s["t_fire"]
-        t_arrive = max(prev_release_t, t_fire - 0.04)
-        move_dur = min(0.36, max(0.18, abs(s["row"] - prev_row) * 0.032 + 0.14))
-        t_depart = max(prev_release_t, t_arrive - move_dur)
-
-        if s["row"] != prev_row:
-            if t_depart > ship_kf[-1][0] + 0.01:
-                ship_kf.append((t_depart, ship_ty(prev_row)))
-            if t_arrive > ship_kf[-1][0] + 0.01:
-                ship_kf.append((t_arrive, target_y))
-        t_hold = min(LOOP_DURATION - 0.05, t_fire + 0.06)
-        if t_hold > ship_kf[-1][0] + 0.01:
-            ship_kf.append((t_hold, target_y))
-        prev_row = s["row"]
-        prev_release_t = t_hold
-
-    ret_dur = min(0.55, max(0.28, abs(shots[-1]["row"] - start_row) * 0.03 + 0.18))
-    t_ret_start = max(ship_kf[-1][0] + 0.02, LOOP_DURATION - ret_dur - 0.10)
-    if t_ret_start < LOOP_DURATION - 0.05:
-        ship_kf.append((t_ret_start, ship_ty(shots[-1]["row"])))
-    ship_kf.append((LOOP_DURATION, ship_ty(start_row)))
-
-    css.append("@keyframes shipMove {")
-    for t_s, ty in ship_kf:
-        css.append(f"  {(t_s / LOOP_DURATION) * 100.0:.2f}% {{ transform: translateY({ty}px); }}")
-    css.append("}")
-
-    # 2. Subtle thruster flicker
-    css.append("""@keyframes thrust {
-  0%, 100% { opacity: 0.9; transform: scaleX(1); }
-  50% { opacity: 0.35; transform: scaleX(0.55); }
-}""")
-
-    # 3. Dynamic white frontier cells (18.0s loop)
-    for (c, r) in sorted(dynamic_slots):
-        cls = f"dc-{c}-{r}"
-        init_on = (c, r) in initial_live
-        evs = cell_events.get((c, r), [])
-        kf = [(0.0, 1.0 if init_on else 0.0)]
-        cur = init_on
-        for t_ev, state_on in evs:
-            if state_on == cur:
-                continue
-            if state_on:
-                t0 = max(kf[-1][0] + 0.005, t_ev - 0.02)
-                t1 = min(LOOP_DURATION - 0.02, t_ev + 0.08)
-                t2 = min(LOOP_DURATION - 0.01, t_ev + 0.22)
-                kf.append((t0, 0.0))
-                kf.append((t1, 0.45))
-                kf.append((t2, 1.0))
+    # 1. Shared multi-transition tentacle cell animations (compact 1-line rules)
+    for ev_tuple, cls in class_timings.items():
+        stops = ["0%{opacity:1}"]
+        for t_ev, st in ev_tuple:
+            if not st:
+                stops.append(f"{pct(max(0.01, t_ev-0.01))}{{opacity:1}}")
+                stops.append(f"{pct(min(19.98, t_ev+0.05))}{{opacity:0}}")
             else:
-                t0 = max(kf[-1][0] + 0.005, t_ev - 0.01)
-                t1 = min(LOOP_DURATION - 0.01, t_ev + 0.05)
-                kf.append((t0, 1.0))
-                kf.append((t1, 0.0))
-            cur = state_on
-        kf.append((LOOP_DURATION, 1.0 if init_on else 0.0))
+                stops.append(f"{pct(t_ev)}{{opacity:0}}")
+                stops.append(f"{pct(min(19.96, t_ev+0.10))}{{opacity:0.48}}")
+                stops.append(f"{pct(min(19.98, t_ev+0.20))}{{opacity:1}}")
+        stops.append("100%{opacity:1}")
+        css.append(f"@keyframes {cls}{{{' '.join(stops)}}}.{cls}{{animation:{cls} {LOOP_DURATION:.1f}s linear infinite}}")
 
-        css.append(f"@keyframes {cls} {{")
-        for t_s, op in kf:
-            css.append(f"  {(t_s / LOOP_DURATION) * 100.0:.2f}% {{ opacity: {op:.2f}; }}")
-        css.append("}")
-        css.append(f".{cls} {{ animation: {cls} {LOOP_DURATION:.1f}s linear infinite; }}")
-
-    # 4. Spaceship laser bolts & impact sparks (18.0s loop)
-    for s in shots:
-        idx = s["idx"]
-        t_fire = s["t_fire"]
-        t_hit = s["t_hit"]
-        dx = s["dist"]
-        t_pre = max(0.0, t_fire - 0.005)
-        t_post = min(LOOP_DURATION, t_hit + 0.005)
-        css.append(f"@keyframes shot-{idx} {{")
-        css.append(f"  0%, {(t_pre / LOOP_DURATION)*100:.2f}% {{ opacity: 0; transform: translateX(0px); }}")
-        css.append(f"  {(t_fire / LOOP_DURATION)*100:.2f}% {{ opacity: 1; transform: translateX(0px); }}")
-        css.append(f"  {(t_hit / LOOP_DURATION)*100:.2f}% {{ opacity: 1; transform: translateX({dx}px); }}")
-        css.append(f"  {(t_post / LOOP_DURATION)*100:.2f}%, 100% {{ opacity: 0; transform: translateX({dx}px); }}")
-        css.append("}")
-        css.append(f".shot-{idx} {{ animation: shot-{idx} {LOOP_DURATION:.1f}s linear infinite; }}")
-
-        t_sp_pre = max(0.0, t_hit - 0.005)
-        t_sp_mid = min(LOOP_DURATION - 0.02, t_hit + 0.09)
-        t_sp_end = min(LOOP_DURATION, t_hit + 0.26)
-        css.append(f"@keyframes spark-{idx} {{")
-        css.append(f"  0%, {(t_sp_pre / LOOP_DURATION)*100:.2f}% {{ opacity: 0; }}")
-        css.append(f"  {(t_hit / LOOP_DURATION)*100:.2f}% {{ opacity: 1; }}")
-        css.append(f"  {(t_sp_mid / LOOP_DURATION)*100:.2f}% {{ opacity: 0.72; }}")
-        css.append(f"  {(t_sp_end / LOOP_DURATION)*100:.2f}%, 100% {{ opacity: 0; }}")
-        css.append("}")
-        css.append(f".spark-{idx} {{ animation: spark-{idx} {LOOP_DURATION:.1f}s linear infinite; }}")
-
-    # 5. Pivoting Cannon Barrel Aiming (18.0s loop between 3 targets)
-    a0, a1, a2 = [ct["angle_deg"] for ct in CANNON_TARGETS]
-    f0, f1, f2 = [ct["t_fire"] for ct in CANNON_TARGETS]
-    aim_kf = [
-        (0.0, a0),
-        (f0 + 0.35, a0),
-        (f0 + 1.25, a1),
-        (f1 + 0.35, a1),
-        (f1 + 1.25, a2),
-        (f2 + 0.35, a2),
-        (f2 + 1.25, a0),
-        (LOOP_DURATION, a0),
+    # 2. Articulated Tentacle Swaying & Whipping (4.0s & 5.0s exact divisors of 20.0s!)
+    sway_cfg = [
+        # (dur, base_amp_deg, tip_amp_deg, delay_base, delay_tip)
+        (4.0,  2.1,  2.9,  0.0, -0.7),
+        (5.0, -1.8, -2.6, -1.2, -2.0),
+        (4.0,  1.6,  2.4, -2.0, -2.6),
+        (5.0,  2.0, -2.8, -0.6, -1.4),
+        (4.0, -1.5, -2.2, -1.5, -2.2),
     ]
-    css.append("@keyframes cannonAim {")
-    for t_s, deg in aim_kf:
-        css.append(f"  {(t_s / LOOP_DURATION)*100:.2f}% {{ transform: rotate({deg:.2f}deg); }}")
-    css.append("}")
-    css.append(
-        f".cannon-aim {{ transform-origin: 0px 0px; animation: cannonAim {LOOP_DURATION:.1f}s ease-in-out infinite; }}"
-    )
-
-    # 6. Cannon Barrel Recoil at each of the 3 shots (18.0s loop)
-    css.append("@keyframes cannonRecoil {")
-    recoil_pts = [(0.0, 0)]
-    for ct in CANNON_TARGETS:
-        tf = ct["t_fire"]
-        recoil_pts.extend([
-            (tf - 0.01, 0),
-            (tf + 0.03, -5),
-            (tf + 0.34, 0),
-        ])
-    recoil_pts.append((LOOP_DURATION, 0))
-    for t_s, rx in recoil_pts:
-        css.append(f"  {(t_s / LOOP_DURATION)*100:.2f}% {{ transform: translateX({rx}px); }}")
-    css.append("}")
-    css.append(f".cannon-recoil {{ animation: cannonRecoil {LOOP_DURATION:.1f}s ease-out infinite; }}")
-
-    # 7. Muzzle Charge Telegraph before each shot (18.0s loop)
-    css.append("@keyframes cannonCharge {")
-    ch_pts = [(0.0, 0.0)]
-    for ct in CANNON_TARGETS:
-        tf = ct["t_fire"]
-        ch_pts.extend([
-            (tf - 0.62, 0.0),
-            (tf - 0.48, 0.55),
-            (tf - 0.34, 0.25),
-            (tf - 0.20, 0.85),
-            (tf - 0.09, 0.45),
-            (tf - 0.01, 1.0),
-            (tf + 0.04, 0.0),
-        ])
-    ch_pts.append((LOOP_DURATION, 0.0))
-    for t_s, op in ch_pts:
-        css.append(f"  {(t_s / LOOP_DURATION)*100:.2f}% {{ opacity: {op:.2f}; }}")
-    css.append("}")
-    css.append(f".cannon-charge {{ animation: cannonCharge {LOOP_DURATION:.1f}s linear infinite; }}")
-
-    # 8. 3 Separate Cannon Projectiles & Impact Shockwaves (18.0s loop)
-    for ct in CANNON_TARGETS:
-        k = ct["idx"]
-        tf = ct["t_fire"]
-        th = ct["t_hit"]
-        dx = ct["dx"]
-        dy = ct["dy"]
-        tx = ct["target_x"]
-        ty = ct["target_y"]
-        css.append(f"@keyframes cshot-{k} {{")
-        css.append(f"  0%, {((tf - 0.006)/LOOP_DURATION)*100:.2f}% {{ opacity: 0; transform: translate(0px, 0px); }}")
-        css.append(f"  {(tf/LOOP_DURATION)*100:.2f}% {{ opacity: 1; transform: translate(0px, 0px); }}")
-        css.append(f"  {(th/LOOP_DURATION)*100:.2f}% {{ opacity: 1; transform: translate({dx:.1f}px, {dy:.1f}px); }}")
-        css.append(f"  {((th + 0.006)/LOOP_DURATION)*100:.2f}%, 100% {{ opacity: 0; transform: translate({dx:.1f}px, {dy:.1f}px); }}")
-        css.append("}")
-        css.append(f".cshot-{k} {{ animation: cshot-{k} {LOOP_DURATION:.1f}s linear infinite; }}")
-
-        css.append(f"@keyframes cblast-{k} {{")
-        css.append(f"  0%, {((th - 0.006)/LOOP_DURATION)*100:.2f}% {{ opacity: 0; }}")
-        css.append(f"  {(th/LOOP_DURATION)*100:.2f}% {{ opacity: 1; }}")
-        css.append(f"  {((th + 0.20)/LOOP_DURATION)*100:.2f}% {{ opacity: 0.72; }}")
-        css.append(f"  {((th + 0.50)/LOOP_DURATION)*100:.2f}%, 100% {{ opacity: 0; }}")
-        css.append("}")
-        css.append(f".cblast-{k} {{ animation: cblast-{k} {LOOP_DURATION:.1f}s linear infinite; }}")
-
-        css.append(f"@keyframes cring-{k} {{")
-        css.append(f"  0%, {((th - 0.006)/LOOP_DURATION)*100:.2f}% {{ opacity: 0; transform: scale(0.75); }}")
-        css.append(f"  {((th + 0.01)/LOOP_DURATION)*100:.2f}% {{ opacity: 0.95; transform: scale(0.84); }}")
-        css.append(f"  {((th + 0.22)/LOOP_DURATION)*100:.2f}% {{ opacity: 0.55; transform: scale(1.06); }}")
-        css.append(f"  {((th + 0.50)/LOOP_DURATION)*100:.2f}%, 100% {{ opacity: 0; transform: scale(1.18); }}")
-        css.append("}")
+    for k, (dur, b_amp, t_amp, bd, td) in enumerate(sway_cfg):
+        ti = tent_info[k]
         css.append(
-            f".cring-{k} {{ transform-origin: {tx}px {ty}px; animation: cring-{k} {LOOP_DURATION:.1f}s ease-out infinite; }}"
+            f"@keyframes tb-{k}{{0%,100%{{transform:rotate({-b_amp:.1f}deg)}}50%{{transform:rotate({b_amp:.1f}deg)}}}}"
+            f".tent-base-{k}{{transform-origin:{ti['sx']}px {ti['sy']}px;animation:tb-{k} {dur:.1f}s ease-in-out {bd:.1f}s infinite}}"
+        )
+        css.append(
+            f"@keyframes tt-{k}{{0%,100%{{transform:rotate({-t_amp:.1f}deg)}}50%{{transform:rotate({t_amp:.1f}deg)}}}}"
+            f".tent-tip-{k}{{transform-origin:{ti['mx']}px {ti['my']}px;animation:tt-{k} {dur:.1f}s ease-in-out {td:.1f}s infinite}}"
         )
 
-    # 9. Slow Cell-by-Cell Regrowth for All 3 Crater Chunks (exact modulo-18s wrapping)
-    for (c, r), info in sorted(CRATER_CELL_INFO.items()):
-        cls = f"cc-{c}-{r}"
-        kfs = cyclic_cell_keyframes(info["t_blast"], info["t_regrow_start"], info["t_regrow_end"])
-        css.append(f"@keyframes {cls} {{")
-        for t_s, op in kfs:
-            css.append(f"  {(t_s / LOOP_DURATION)*100:.2f}% {{ opacity: {op:.2f}; }}")
-        css.append("}")
-        css.append(f".{cls} {{ animation: {cls} {LOOP_DURATION:.1f}s linear infinite; }}")
+    # 3. Monster eye rage telegraph & ominous core breathing
+    css.append(
+        f"@keyframes eyeRage{{0%,{pct(13.8)}{{opacity:0.85}}{pct(14.3)}{{opacity:1}}"
+        f"{pct(14.55)}{{opacity:0.30}}{pct(14.8)}{{opacity:1}}{pct(15.05)}{{opacity:0.35}}"
+        f"{pct(15.4)},100%{{opacity:0.85}}}}.monster-pupil{{animation:eyeRage {LOOP_DURATION:.1f}s linear infinite}}"
+    )
+    css.append("@keyframes coreBreath{0%,100%{transform:translateX(0px)}50%{transform:translateX(-2px)}}.monster-face{animation:coreBreath 4.0s ease-in-out infinite}")
 
-    # 10. Ambient living edge cells (subtle breathing across fissure/coastline edges)
-    css.append("""@keyframes liveSoftA {
-  0%, 38% { opacity: 1; }
-  45%, 68% { opacity: 0.14; }
-  78%, 100% { opacity: 1; }
-}
-@keyframes liveSoftB {
-  0%, 24% { opacity: 0.18; }
-  36%, 80% { opacity: 1; }
-  90%, 100% { opacity: 0.18; }
-}
-@keyframes liveSoftC {
-  0%, 55% { opacity: 1; }
-  62%, 78% { opacity: 0.42; }
-  88%, 100% { opacity: 1; }
-}""")
+    # 4. Spaceship continuous patrol
+    ship_kf = [(0.0, ship_ty(ship_shots[0]["row"]))]
+    prev_r, prev_t = ship_shots[0]["row"], 0.0
+    for s in ship_shots:
+        ty = ship_ty(s["row"])
+        t_arr = max(prev_t, s["t_fire"] - 0.03)
+        t_dep = max(prev_t, t_arr - min(0.24, max(0.12, abs(s["row"] - prev_r) * 0.024 + 0.10)))
+        if s["row"] != prev_r:
+            if t_dep > ship_kf[-1][0] + 0.01:
+                ship_kf.append((t_dep, ship_ty(prev_r)))
+            if t_arr > ship_kf[-1][0] + 0.01:
+                ship_kf.append((t_arr, ty))
+        t_hold = min(LOOP_DURATION - 0.08, s["t_fire"] + 0.04)
+        if t_hold > ship_kf[-1][0] + 0.01:
+            ship_kf.append((t_hold, ty))
+        prev_r, prev_t = s["row"], t_hold
+    ship_kf.append((LOOP_DURATION, ship_ty(ship_shots[0]["row"])))
+    css.append("@keyframes shipMove{" + " ".join(f"{pct(t)}{{transform:translateY({y}px)}}" for t, y in ship_kf) + "}")
+    css.append("@keyframes thrust{0%,100%{opacity:0.9;transform:scaleX(1)}50%{opacity:0.35;transform:scaleX(0.55)}}")
+
+    # 5. Spaceship lasers & sparks
+    for s in ship_shots:
+        i, tf, th, dx = s["idx"], s["t_fire"], s["t_hit"], s["dist"]
+        css.append(
+            f"@keyframes ss-{i}{{0%,{pct(max(0,tf-0.01))}{{opacity:0;transform:translateX(0px)}}"
+            f"{pct(tf)}{{opacity:1;transform:translateX(0px)}}{pct(th)}{{opacity:1;transform:translateX({dx}px)}}"
+            f"{pct(min(19.99,th+0.01))},100%{{opacity:0;transform:translateX({dx}px)}}}}"
+            f".ss-{i}{{animation:ss-{i} {LOOP_DURATION:.1f}s linear infinite}}"
+        )
+        css.append(
+            f"@keyframes sp-{i}{{0%,{pct(max(0,th-0.01))}{{opacity:0}}{pct(th)}{{opacity:1}}"
+            f"{pct(min(19.99,th+0.18))},100%{{opacity:0}}}}"
+            f".sp-{i}{{animation:sp-{i} {LOOP_DURATION:.1f}s linear infinite}}"
+        )
+
+    # 6. Rear Heavy Cannon aiming, recoil, charge, shots & shockwaves (6 continuous blasts)
+    aim_kf = [(0.0, cannon_shots[0]["angle_deg"])]
+    for idx, cp in enumerate(cannon_shots):
+        ang, tf = cp["angle_deg"], cp["t_fire"]
+        if idx > 0:
+            prev_cp = cannon_shots[idx - 1]
+            aim_kf.append((prev_cp["t_hit"] + 0.30, prev_cp["angle_deg"]))
+            aim_kf.append((min(tf - 0.50, prev_cp["t_hit"] + 1.25), ang))
+        aim_kf.append((tf + 0.25, ang))
+    aim_kf.append((LOOP_DURATION, cannon_shots[0]["angle_deg"]))
+    css.append("@keyframes cannonAim{" + " ".join(f"{pct(t)}{{transform:rotate({a:.1f}deg)}}" for t, a in aim_kf) + "}.cannon-aim{transform-origin:0px 0px;animation:cannonAim 20.0s ease-in-out infinite}")
+
+    rec_kf, ch_kf = [(0.0, 0)], [(0.0, 0.0)]
+    for cp in cannon_shots:
+        tf = cp["t_fire"]
+        rec_kf.extend([(tf - 0.01, 0), (tf + 0.04, -5), (tf + 0.32, 0)])
+        ch_kf.extend([(tf - 0.55, 0.0), (tf - 0.42, 0.55), (tf - 0.28, 0.25), (tf - 0.14, 0.90), (tf - 0.01, 1.0), (tf + 0.04, 0.0)])
+    rec_kf.append((LOOP_DURATION, 0))
+    ch_kf.append((LOOP_DURATION, 0.0))
+    css.append("@keyframes cannonRecoil{" + " ".join(f"{pct(t)}{{transform:translateX({x}px)}}" for t, x in rec_kf) + "}.cannon-recoil{animation:cannonRecoil 20.0s ease-out infinite}")
+    css.append("@keyframes cannonCharge{" + " ".join(f"{pct(t)}{{opacity:{op:.2f}}}" for t, op in ch_kf) + "}.cannon-charge{animation:cannonCharge 20.0s linear infinite}")
+
+    for cp in cannon_shots:
+        k, tf, th, dx, dy = cp["idx"], cp["t_fire"], cp["t_hit"], cp["dx"], cp["dy"]
+        tx, ty = cp["tx"], cp["ty"]
+        css.append(
+            f"@keyframes cs-{k}{{0%,{pct(tf-0.01)}{{opacity:0;transform:translate(0px,0px)}}"
+            f"{pct(tf)}{{opacity:1;transform:translate(0px,0px)}}{pct(th)}{{opacity:1;transform:translate({dx:.0f}px,{dy:.0f}px)}}"
+            f"{pct(th+0.01)},100%{{opacity:0;transform:translate({dx:.0f}px,{dy:.0f}px)}}}}"
+            f".cs-{k}{{animation:cs-{k} 20.0s linear infinite}}"
+        )
+        css.append(
+            f"@keyframes cb-{k}{{0%,{pct(th-0.01)}{{opacity:0}}{pct(th)}{{opacity:1}}"
+            f"{pct(th+0.20)}{{opacity:0.7}}{pct(th+0.48)},100%{{opacity:0}}}}"
+            f".cb-{k}{{animation:cb-{k} 20.0s linear infinite}}"
+        )
+        css.append(
+            f"@keyframes cr-{k}{{0%,{pct(th-0.01)}{{opacity:0;transform:scale(0.7)}}"
+            f"{pct(th+0.01)}{{opacity:0.95;transform:scale(0.85)}}{pct(th+0.48)},100%{{opacity:0;transform:scale(1.22)}}}}"
+            f".cr-{k}{{transform-origin:{tx}px {ty}px;animation:cr-{k} 20.0s ease-out infinite}}"
+        )
+
+    # 7. Frontline Rifleman continuous rapid aiming, recoil, muzzle flash, tracers & sparks
+    raim_kf = [(0.0, rifle_shots[0]["angle_deg"])]
+    rrec_kf, rmuz_kf = [(0.0, 0)], [(0.0, 0.0)]
+    prev_t = 0.0
+    for rs in rifle_shots:
+        ang, tf, th = rs["angle_deg"], rs["t_fire"], rs["t_hit"]
+        t_arr = max(prev_t, tf - 0.03)
+        t_dep = max(prev_t, t_arr - 0.14)
+        if t_dep > raim_kf[-1][0] + 0.01:
+            raim_kf.append((t_dep, raim_kf[-1][1]))
+        if t_arr > raim_kf[-1][0] + 0.01:
+            raim_kf.append((t_arr, ang))
+        raim_kf.append((min(19.95, th + 0.03), ang))
+        prev_t = min(19.95, th + 0.03)
+        rrec_kf.extend([(max(0.01, tf - 0.01), 0), (tf + 0.02, -3), (min(19.98, tf + 0.12), 0)])
+        rmuz_kf.extend([(max(0.01, tf - 0.01), 0.0), (tf, 1.0), (min(19.98, tf + 0.08), 0.0)])
+
+        i, dx, dy = rs["idx"], rs["dx"], rs["dy"]
+        css.append(
+            f"@keyframes rs-{i}{{0%,{pct(max(0,tf-0.01))}{{opacity:0;transform:translate(0px,0px)}}"
+            f"{pct(tf)}{{opacity:1;transform:translate(0px,0px)}}{pct(th)}{{opacity:1;transform:translate({dx:.0f}px,{dy:.0f}px)}}"
+            f"{pct(min(19.99,th+0.01))},100%{{opacity:0;transform:translate({dx:.0f}px,{dy:.0f}px)}}}}"
+            f".rs-{i}{{animation:rs-{i} 20.0s linear infinite}}"
+        )
+        css.append(
+            f"@keyframes rp-{i}{{0%,{pct(max(0,th-0.01))}{{opacity:0}}{pct(th)}{{opacity:1}}"
+            f"{pct(min(19.99,th+0.16))},100%{{opacity:0}}}}"
+            f".rp-{i}{{animation:rp-{i} 20.0s linear infinite}}"
+        )
+    raim_kf.append((LOOP_DURATION, rifle_shots[0]["angle_deg"]))
+    rrec_kf.append((LOOP_DURATION, 0))
+    rmuz_kf.append((LOOP_DURATION, 0.0))
+    css.append("@keyframes rifleAim{" + " ".join(f"{pct(t)}{{transform:rotate({a:.1f}deg)}}" for t, a in raim_kf) + "}.rifle-aim{transform-origin:0px 0px;animation:rifleAim 20.0s ease-out infinite}")
+    css.append("@keyframes rifleRecoil{" + " ".join(f"{pct(t)}{{transform:translateX({x}px)}}" for t, x in rrec_kf) + "}.rifle-recoil{animation:rifleRecoil 20.0s ease-out infinite}")
+    css.append("@keyframes rifleMuzzle{" + " ".join(f"{pct(t)}{{opacity:{op:.2f}}}" for t, op in rmuz_kf) + "}.rifle-muzzle{animation:rifleMuzzle 20.0s linear infinite}")
 
     return "\n    ".join(css)
 
@@ -698,7 +636,6 @@ def build_css_keyframes():
 # Assemble SVG
 # ---------------------------------------------------------------------------
 dynamic_css = build_css_keyframes()
-ambient_set = set(AMBIENT_CELLS)
 
 parts = []
 parts.append(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" role="img" aria-label="John Lloyd D. Canoy — Profile Banner">
@@ -708,277 +645,196 @@ parts.append(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {H
     </clipPath>
   </defs>
   <style>
-    .sans {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }}
-    .mono {{ font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, 'Courier New', monospace; }}
-    @keyframes blink {{
-      0%, 48% {{ opacity: 1; }}
-      50%, 98% {{ opacity: 0; }}
-      100% {{ opacity: 1; }}
-    }}
-    .cursor-block {{ animation: blink 1.15s steps(1, end) infinite; }}
-    .ship {{ animation: shipMove {LOOP_DURATION:.1f}s ease-in-out infinite; }}
-    .thruster {{ transform-origin: 0px 10px; animation: thrust 0.18s steps(2, end) infinite; }}
+    .sans{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif}}
+    .mono{{font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,'Courier New',monospace}}
+    @keyframes blink{{0%,48%{{opacity:1}}50%,98%{{opacity:0}}100%{{opacity:1}}}}
+    .cursor-block{{animation:blink 1.15s steps(1,end) infinite}}
+    .ship{{animation:shipMove {LOOP_DURATION:.1f}s ease-in-out infinite}}
+    .thruster{{transform-origin:0px 10px;animation:thrust 0.18s steps(2,end) infinite}}
     {dynamic_css}
   </style>
 
   <g clip-path="url(#canvasClip)">
-    <!-- Dominant dark charcoal canvas -->
     <rect x="0" y="0" width="{WIDTH}" height="{HEIGHT}" fill="{BG}"/>
 ''')
 
-# Subtle background grid dots across dark field
+# Subtle background grid dots
 dot_elems = []
 for r in range(1, ROWS, 2):
     y = r * CELL + 8
     for c in range(2, COLS, 2):
-        if grid[r][c]:
-            continue
-        x = c * CELL + 8
         op = "0.24" if c >= 37 else "0.10"
-        dot_elems.append(f'<circle cx="{x}" cy="{y}" r="0.9" fill="#3A3A3A" opacity="{op}"/>')
-parts.append('    <!-- Subtle grid dots -->\n    <g>\n      ' + "\n      ".join(dot_elems) + '\n    </g>\n')
+        dot_elems.append(f'<circle cx="{c * CELL + 8}" cy="{y}" r="0.9" fill="#3A3A3A" opacity="{op}"/>')
+parts.append('    <g>\n      ' + "\n      ".join(dot_elems) + '\n    </g>\n')
 
-# Dim ghost outlines underneath dynamic frontier cells and all 3 cannon craters
-ghost_elems = []
-for (c, r) in sorted(dynamic_slots | ALL_CRATER_CELLS):
-    x = c * CELL
-    y = r * CELL
-    ghost_elems.append(f'<rect x="{x + 0.5}" y="{y + 0.5}" width="{CELL - 1}" height="{CELL - 1}" fill="none" stroke="#232323" stroke-width="1"/>')
-parts.append('    <!-- Dynamic frontier & crater ghost slots -->\n    <g>\n      ' + "\n      ".join(ghost_elems) + '\n    </g>\n')
+# Permanent Monster Core body blocks
+core_rects = []
+for (c, r) in sorted(REMNANT_CELLS):
+    rv = rng.random()
+    fill = LIGHT_DITHER if (is_edge_light_cell(c, r) and rv < 0.20) else (LIGHT_MID if rv < 0.18 else LIGHT)
+    core_rects.append(f'<rect x="{c * CELL}" y="{r * CELL}" width="{CELL}" height="{CELL}" fill="{fill}"/>')
+parts.append('    <!-- Monster head & body core -->\n    <g>\n      ' + "\n      ".join(core_rects) + '\n    </g>\n')
 
-# Subtle horizontal battle-lane guides on active spaceship rows
-lane_elems = []
-for r in BATTLE_ROWS:
-    ly = r * CELL + 8
-    lane_elems.append(
-        f'<line x1="{SHIP_NOSE_X + 6}" y1="{ly}" x2="{wall_col[r] * CELL}" y2="{ly}" stroke="#222222" stroke-width="1" stroke-dasharray="2 10"/>'
-    )
-parts.append('    <!-- Subtle battle-lane guides -->\n    <g>\n      ' + "\n      ".join(lane_elems) + '\n    </g>\n')
-
-# Static organic white landmass (varied #E8E8E8 / #DFDFDF / #CFCFCF clustering + ambient living cells)
-static_rects = []
-ambient_rects = []
-for r in range(ROWS):
-    for c in range(COLS):
-        if not grid[r][c] or (c, r) in ALL_CRATER_CELLS:
-            continue
-        x = c * CELL
-        y = r * CELL
-        edge = is_edge_light_cell(c, r)
-        # Subtle tonal clustering so the white mass reads organic instead of flat
-        rv = rng.random()
-        if edge and rv < 0.28:
-            fill = LIGHT_DITHER
-        elif rv < 0.20:
-            fill = LIGHT_MID
-        else:
-            fill = LIGHT
-
-        if (c, r) in ambient_set:
-            idx = AMBIENT_CELLS.index((c, r))
-            anim_name = ("liveSoftA", "liveSoftB", "liveSoftC")[idx % 3]
-            dur = (6.0, 9.0, 18.0)[idx % 3]
-            delay = -round((idx * 1.1) % dur, 2)
-            ambient_rects.append(
-                f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{fill}" '
-                f'style="animation: {anim_name} {dur:.1f}s ease-in-out {delay:.2f}s infinite;"/>'
-            )
-        else:
-            static_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{fill}"/>')
-            if edge and rng.random() < 0.16:
-                dx = x + rng.choice((0, 12))
-                dy = y + rng.choice((0, 12))
-                static_rects.append(f'<rect x="{dx}" y="{dy}" width="4" height="4" fill="{BG}" opacity="0.28"/>')
-
-parts.append('    <!-- Organic cellular landmass -->\n    <g>\n      ' + "\n      ".join(static_rects) + '\n    </g>\n')
-parts.append('    <!-- Ambient living edge cells -->\n    <g>\n      ' + "\n      ".join(ambient_rects) + '\n    </g>\n')
-
-# Animated 3-target cannon crater cells (slow cell-by-cell recovery)
-crater_rects = []
-for (c, r) in sorted(ALL_CRATER_CELLS):
-    x = c * CELL
-    y = r * CELL
-    crater_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{LIGHT}" class="cc-{c}-{r}"/>')
-parts.append('    <!-- Animated cannon crater chunks -->\n    <g>\n      ' + "\n      ".join(crater_rects) + '\n    </g>\n')
-
-# Dynamic expanding/blasted white frontier cells
-dyn_rects = []
-for (c, r) in sorted(dynamic_slots):
-    x = c * CELL
-    y = r * CELL
-    dyn_rects.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" fill="{LIGHT}" class="dc-{c}-{r}"/>')
-parts.append('    <!-- Dynamic expanding frontier cells -->\n    <g>\n      ' + "\n      ".join(dyn_rects) + '\n    </g>\n')
-
-# Minesweeper neighbor counts inside organic fissures & coastline + atmospheric ASCII decay
-name_chars = "JOHNLLOYDCANOY"
-ascii_near = ["#", "+", "*", "/", "=", "0", "1"]
-ascii_mid = [":", "+", "/", "-", ".", "0", "1"]
-ascii_far = [".", ":", "-", "·"]
-
-mine_elems = []
-ascii_elems = []
-battle_row_set = set(BATTLE_ROWS)
-
-for r in range(ROWS):
-    for c in range(41, COLS):
-        if grid[r][c]:
-            continue
-        if (c, r) in dynamic_slots or (c, r) in ALL_CRATER_CELLS:
-            continue
-
-        x_center = c * CELL + 8
-        y_center = r * CELL + 11.2
-        cnt = neighbors_count(c, r)
-
-        if cnt > 0 and c >= 51:
-            if r in battle_row_set and c < wall_col[r] - 1:
-                continue
-            mine_elems.append(
-                f'<text x="{x_center}" y="{y_center:.1f}" class="mono" font-size="9" fill="{MINE_NUM}" text-anchor="middle">{cnt}</text>'
-            )
-            continue
-
-        if r in battle_row_set and c < 55:
-            continue
-        dist = min_dist_to_light(c, r, max_d=11)
-        if 1.4 < dist <= 10.5 and 41 <= c <= 56:
-            if dist <= 3.0:
-                prob, op, fill, pool = 0.48, 0.42, "#6E6E6E", ascii_near
-            elif dist <= 6.0:
-                prob, op, fill, pool = 0.30, 0.28, "#565656", ascii_mid
-            else:
-                prob, op, fill, pool = 0.16, 0.18, "#404040", ascii_far
-
-            if rng.random() < prob:
-                if rng.random() < 0.18 and dist <= 6.0:
-                    ch = name_chars[(c * 3 + r * 5) % len(name_chars)]
-                else:
-                    ch = rng.choice(pool)
-                ascii_elems.append(
-                    f'<text x="{x_center}" y="{y_center:.1f}" class="mono" font-size="9.5" fill="{fill}" opacity="{op:.2f}" text-anchor="middle">{escape(ch)}</text>'
-                )
-
-parts.append('    <!-- Atmospheric ASCII decay field -->\n    <g>\n      ' + "\n      ".join(ascii_elems) + '\n    </g>\n')
-parts.append('    <!-- Minesweeper neighbor counts -->\n    <g>\n      ' + "\n      ".join(mine_elems) + '\n    </g>\n')
-
-# Technical Swiss crosshairs
-cross_elems = [
-    f'<path d="M{cx-4} {cy}h8M{cx} {cy-4}v8" stroke="#303030" stroke-width="1"/>'
-    for cx, cy in [(548, 64), (548, 356), (648, 28), (648, 392)]
-]
-parts.append('    <!-- Technical crosshairs -->\n    <g>\n      ' + "\n      ".join(cross_elems) + '\n    </g>\n')
-
-# Spaceship laser bolts & pixel impact sparks
-shot_elems = []
-spark_elems = []
-for s in shots:
-    idx = s["idx"]
-    ly = s["row"] * CELL + 6.5
-    shot_elems.append(
-        f'<g class="shot-{idx}">'
-        f'<rect x="{SHIP_NOSE_X - 6}" y="{ly:.1f}" width="6" height="3" fill="#8C8C8C"/>'
-        f'<rect x="{SHIP_NOSE_X}" y="{ly:.1f}" width="18" height="3" fill="{TEXT_PRIMARY}"/>'
-        f'</g>'
-    )
-    tx = s["target_x"]
-    ty = s["row"] * CELL
-    spark_elems.append(
-        f'<g class="spark-{idx}">'
-        f'<rect x="{tx + 0.5}" y="{ty + 0.5}" width="{CELL - 1}" height="{CELL - 1}" fill="none" stroke="{TEXT_PRIMARY}" stroke-width="1.2"/>'
-        f'<rect x="{tx - 4}" y="{ty + 2}" width="3" height="3" fill="#EAEAEA"/>'
-        f'<rect x="{tx - 6}" y="{ty + 11}" width="3" height="3" fill="#9E9E9E"/>'
-        f'<rect x="{tx + 4}" y="{ty - 4}" width="3" height="3" fill="#8A8A8A"/>'
-        f'<rect x="{tx + 5}" y="{ty + 17}" width="3" height="3" fill="#CFCFCF"/>'
-        f'</g>'
-    )
-parts.append('    <!-- Spaceship laser bolts -->\n    <g>\n      ' + "\n      ".join(shot_elems) + '\n    </g>\n')
-parts.append('    <!-- Spaceship impact sparks -->\n    <g>\n      ' + "\n      ".join(spark_elems) + '\n    </g>\n')
-
-# 3 Heavy Cannon Projectiles (each oriented along its exact firing angle)
-cshot_elems = []
-cblast_elems = []
-for ct in CANNON_TARGETS:
-    k = ct["idx"]
-    mx, my = ct["mx"], ct["my"]
-    ang = ct["angle_deg"]
-    tx, ty = ct["target_x"], ct["target_y"]
-    cshot_elems.append(
-        f'<g class="cshot-{k}">'
-        f'<g transform="translate({mx:.1f}, {my:.1f}) rotate({ang:.2f})">'
-        f'<rect x="-26" y="-2.5" width="7" height="5" fill="#666666"/>'
-        f'<rect x="-17" y="-3.5" width="9" height="7" fill="#A0A0A0"/>'
-        f'<rect x="-6" y="-5" width="12" height="10" fill="{TEXT_PRIMARY}"/>'
-        f'</g>'
-        f'</g>'
-    )
-    cblast_elems.append(
-        f'<g class="cring-{k}">'
-        f'<rect x="{tx - 32}" y="{ty - 32}" width="64" height="64" fill="none" stroke="{TEXT_PRIMARY}" stroke-width="2"/>'
-        f'</g>'
-        f'<g class="cblast-{k}">'
-        f'<rect x="{tx - 22}" y="{ty - 22}" width="44" height="44" fill="none" stroke="{LIGHT}" stroke-width="1.5"/>'
-        f'<rect x="{tx - 44}" y="{ty - 14}" width="4" height="4" fill="{TEXT_PRIMARY}"/>'
-        f'<rect x="{tx - 46}" y="{ty + 14}" width="4" height="4" fill="#B8B8B8"/>'
-        f'<rect x="{tx - 24}" y="{ty - 40}" width="4" height="4" fill="#DCDCDC"/>'
-        f'<rect x="{tx + 18}" y="{ty - 38}" width="4" height="4" fill="#A8A8A8"/>'
-        f'<rect x="{tx + 36}" y="{ty - 12}" width="4" height="4" fill="{TEXT_PRIMARY}"/>'
-        f'<rect x="{tx + 38}" y="{ty + 16}" width="4" height="4" fill="#B8B8B8"/>'
-        f'<rect x="{tx - 18}" y="{ty + 36}" width="4" height="4" fill="#A8A8A8"/>'
-        f'<rect x="{tx + 14}" y="{ty + 34}" width="4" height="4" fill="#DCDCDC"/>'
-        f'</g>'
-    )
-parts.append('    <!-- Heavy cannon projectiles -->\n    <g>\n      ' + "\n      ".join(cshot_elems) + '\n    </g>\n')
-parts.append('    <!-- Crater shockwaves & debris -->\n    <g>\n      ' + "\n      ".join(cblast_elems) + '\n    </g>\n')
-
-# Pivoting Bottom 1-Bit Pixel Heavy Cannon
-parts.append(f'''    <!-- Pivoting bottom heavy cannon -->
-    <g>
-      <g transform="translate({CANNON_PIVOT_X}, {CANNON_PIVOT_Y})">
-        <g class="cannon-aim">
-          <g class="cannon-recoil">
-            <!-- Barrel body (34x12px pointing +X in local frame) -->
-            <rect x="-4" y="-6" width="38" height="12" fill="{TEXT_PRIMARY}"/>
-            <rect x="6" y="-8" width="12" height="2" fill="#BDBDBD"/>
-            <rect x="6" y="6" width="12" height="2" fill="#BDBDBD"/>
-            <rect x="28" y="-7" width="6" height="14" fill="{LIGHT}"/>
-            <rect x="22" y="-2" width="4" height="4" fill="{BG}"/>
-            <rect x="31" y="-4" width="3" height="8" fill="{BG}"/>
-            <!-- Muzzle charge telegraph -->
-            <g class="cannon-charge" transform="translate({CANNON_BARREL_LEN:.0f}, 0)">
-              <rect x="-4" y="-4" width="8" height="8" fill="{TEXT_PRIMARY}"/>
-              <rect x="-9" y="-1" width="18" height="2" fill="#A8A8A8"/>
-              <rect x="-1" y="-9" width="2" height="18" fill="#A8A8A8"/>
-            </g>
-          </g>
-        </g>
-      </g>
-      <!-- Heavy armored turret base flush at y=419 -->
-      <rect x="718" y="407" width="44" height="12" fill="#B8B8B8"/>
-      <rect x="724" y="400" width="32" height="7" fill="#DCDCDC"/>
-      <rect x="734" y="398" width="12" height="6" fill="{TEXT_PRIMARY}"/>
-      <rect x="738" y="402" width="4" height="4" fill="{BG}"/>
-      <rect x="724" y="411" width="8" height="4" fill="{BG}"/>
-      <rect x="736" y="411" width="8" height="4" fill="{BG}"/>
-      <rect x="748" y="411" width="8" height="4" fill="{BG}"/>
+# 1-Bit Pixel Monster Face
+parts.append(f'''    <!-- Monster menacing 1-bit pixel face -->
+    <g class="monster-face">
+      <rect x="1102" y="148" width="28" height="20" fill="{BG}"/>
+      <rect x="1102" y="144" width="12" height="6" fill="{LIGHT}"/>
+      <rect x="1120" y="144" width="12" height="6" fill="{BG}"/>
+      <rect x="1106" y="156" width="8" height="8" fill="{TEXT_PRIMARY}" class="monster-pupil"/>
+      <rect x="1146" y="136" width="22" height="16" fill="{BG}"/>
+      <rect x="1148" y="142" width="6" height="6" fill="{TEXT_PRIMARY}" class="monster-pupil"/>
+      <rect x="1132" y="122" width="12" height="10" fill="{BG}"/>
+      <rect x="1134" y="125" width="4" height="4" fill="{TEXT_PRIMARY}" class="monster-pupil"/>
+      <rect x="1100" y="210" width="84" height="30" fill="{BG}"/>
+      <rect x="1098" y="214" width="6" height="22" fill="{BG}"/>
+      <rect x="1104" y="210" width="6" height="10" fill="{LIGHT}"/>
+      <rect x="1116" y="210" width="8" height="14" fill="{TEXT_PRIMARY}"/>
+      <rect x="1130" y="210" width="6" height="9" fill="{LIGHT}"/>
+      <rect x="1142" y="210" width="8" height="13" fill="{TEXT_PRIMARY}"/>
+      <rect x="1156" y="210" width="6" height="10" fill="{LIGHT}"/>
+      <rect x="1168" y="210" width="8" height="12" fill="{TEXT_PRIMARY}"/>
+      <rect x="1110" y="230" width="6" height="10" fill="{LIGHT}"/>
+      <rect x="1123" y="227" width="7" height="13" fill="{TEXT_PRIMARY}"/>
+      <rect x="1136" y="231" width="6" height="9" fill="{LIGHT}"/>
+      <rect x="1149" y="228" width="7" height="12" fill="{TEXT_PRIMARY}"/>
+      <rect x="1162" y="230" width="6" height="10" fill="{LIGHT}"/>
     </g>
 ''')
 
-# Patrolling 1-bit pixel spaceship pointing right
-parts.append(f'''    <!-- Patrolling 1-bit pixel spaceship -->
-    <g transform="translate({SHIP_X}, 0)">
+# Five Articulated Moving Tentacles (nested base -> mid-joint tip, 0.4px bleed prevents rotation seams)
+parts.append('    <!-- Five articulated moving & regrowing tentacles -->\n')
+for ti in tent_info:
+    k = ti["idx"]
+    parts.append(f'    <g class="tent-base-{k}">\n')
+    for (c, r) in ti["base"]:
+        rv = rng.random()
+        fill = LIGHT_DITHER if (is_edge_light_cell(c, r) and rv < 0.28) else (LIGHT_MID if rv < 0.22 else LIGHT)
+        parts.append(f'      <rect x="{c*CELL-0.2:.1f}" y="{r*CELL-0.2:.1f}" width="16.4" height="16.4" fill="{fill}" class="{cell_class_map[(c, r)]}"/>\n')
+    parts.append(f'      <g class="tent-tip-{k}">\n')
+    for (c, r) in ti["tip"]:
+        rv = rng.random()
+        fill = LIGHT_DITHER if (is_edge_light_cell(c, r) and rv < 0.28) else (LIGHT_MID if rv < 0.22 else LIGHT)
+        parts.append(f'        <rect x="{c*CELL-0.2:.1f}" y="{r*CELL-0.2:.1f}" width="16.4" height="16.4" fill="{fill}" class="{cell_class_map[(c, r)]}"/>\n')
+    parts.append('      </g>\n    </g>\n')
+
+# Sparse Minesweeper neighbor counts strictly bordering monster core
+mine_elems = []
+for r in range(ROWS):
+    for c in range(66, COLS):
+        if (c, r) in ALL_WHITE:
+            continue
+        cnt = neighbors_count(c, r, REMNANT_CELLS)
+        if cnt > 0:
+            mine_elems.append(f'<text x="{c*CELL+8}" y="{r*CELL+11.2:.1f}" class="mono" font-size="9" fill="{MINE_NUM}" text-anchor="middle">{cnt}</text>')
+parts.append('    <g>\n      ' + "\n      ".join(mine_elems) + '\n    </g>\n')
+
+# Atmospheric ASCII glyphs
+ascii_elems = []
+ascii_pool = ["#", "+", "*", "/", "=", ":", "-", ".", "0", "1", "J", "L", "D", "C"]
+for r in range(1, ROWS - 1):
+    for c in range(41, 51):
+        if rng.random() < 0.13:
+            ch = rng.choice(ascii_pool)
+            ascii_elems.append(f'<text x="{c*CELL+8}" y="{r*CELL+11.2:.1f}" class="mono" font-size="9.5" fill="#525252" opacity="{rng.uniform(0.14,0.32):.2f}" text-anchor="middle">{escape(ch)}</text>')
+parts.append('    <g>\n      ' + "\n      ".join(ascii_elems) + '\n    </g>\n')
+
+# Technical Swiss crosshairs
+cross_elems = [f'<path d="M{cx-4} {cy}h8M{cx} {cy-4}v8" stroke="#303030" stroke-width="1"/>' for cx, cy in [(548, 64), (548, 356), (648, 28), (748, 28)]]
+parts.append('    <g>\n      ' + "\n      ".join(cross_elems) + '\n    </g>\n')
+
+# Spaceship lasers & sparks
+sshot_elems, sspark_elems = [], []
+for s in ship_shots:
+    i, ly = s["idx"], s["row"] * CELL + 6.5
+    sshot_elems.append(f'<g class="ss-{i}"><rect x="{SHIP_NOSE_X-6}" y="{ly:.1f}" width="6" height="3" fill="#8C8C8C"/><rect x="{SHIP_NOSE_X}" y="{ly:.1f}" width="18" height="3" fill="{TEXT_PRIMARY}"/></g>')
+    tx, ty = s["target_x"], s["row"] * CELL
+    sspark_elems.append(f'<g class="sp-{i}"><rect x="{tx+0.5}" y="{ty+0.5}" width="15" height="15" fill="none" stroke="{TEXT_PRIMARY}" stroke-width="1.2"/><rect x="{tx-4}" y="{ty+3}" width="3" height="3" fill="#EAEAEA"/><rect x="{tx+6}" y="{ty-3}" width="3" height="3" fill="#9E9E9E"/></g>')
+parts.append('    <g>\n      ' + "\n      ".join(sshot_elems) + '\n    </g>\n')
+parts.append('    <g>\n      ' + "\n      ".join(sspark_elems) + '\n    </g>\n')
+
+# Rifleman tracers & sparks
+rshot_elems, rspark_elems = [], []
+for rs in rifle_shots:
+    i = rs["idx"]
+    rshot_elems.append(f'<g class="rs-{i}"><rect x="{rs["mx"]:.1f}" y="{rs["my"]-1:.1f}" width="8" height="2" fill="{TEXT_PRIMARY}" transform="rotate({rs["angle_deg"]:.1f} {rs["mx"]:.1f} {rs["my"]:.1f})"/></g>')
+    tx, ty = rs["tx"], rs["ty"]
+    rspark_elems.append(f'<g class="rp-{i}"><rect x="{tx-5:.0f}" y="{ty-5:.0f}" width="10" height="10" fill="none" stroke="{LIGHT}" stroke-width="1.2"/><rect x="{tx-8:.0f}" y="{ty-1:.0f}" width="3" height="2" fill="{TEXT_PRIMARY}"/></g>')
+parts.append('    <g>\n      ' + "\n      ".join(rshot_elems) + '\n    </g>\n')
+parts.append('    <g>\n      ' + "\n      ".join(rspark_elems) + '\n    </g>\n')
+
+# Heavy cannon projectiles & shockwaves
+cshot_elems, cblast_elems = [], []
+for cp in cannon_shots:
+    k, mx, my, ang = cp["idx"], cp["mx"], cp["my"], cp["angle_deg"]
+    tx, ty = cp["tx"], cp["ty"]
+    cshot_elems.append(f'<g class="cs-{k}"><g transform="translate({mx:.1f},{my:.1f}) rotate({ang:.1f})"><rect x="-26" y="-2.5" width="7" height="5" fill="#666666"/><rect x="-17" y="-3.5" width="9" height="7" fill="#A0A0A0"/><rect x="-6" y="-5" width="12" height="10" fill="{TEXT_PRIMARY}"/></g></g>')
+    cblast_elems.append(
+        f'<g class="cr-{k}"><rect x="{tx-44}" y="{ty-44}" width="88" height="88" fill="none" stroke="{TEXT_PRIMARY}" stroke-width="2"/></g>'
+        f'<g class="cb-{k}"><rect x="{tx-30}" y="{ty-30}" width="60" height="60" fill="none" stroke="{LIGHT}" stroke-width="1.5"/>'
+        f'<rect x="{tx-52}" y="{ty-16}" width="4" height="4" fill="{TEXT_PRIMARY}"/><rect x="{tx-54}" y="{ty+18}" width="4" height="4" fill="#B8B8B8"/>'
+        f'<rect x="{tx-28}" y="{ty-48}" width="4" height="4" fill="#DCDCDC"/><rect x="{tx+22}" y="{ty-46}" width="4" height="4" fill="#A8A8A8"/>'
+        f'<rect x="{tx+46}" y="{ty-14}" width="4" height="4" fill="{TEXT_PRIMARY}"/><rect x="{tx+48}" y="{ty+20}" width="4" height="4" fill="#B8B8B8"/></g>'
+    )
+parts.append('    <g>\n      ' + "\n      ".join(cshot_elems) + '\n    </g>\n')
+parts.append('    <g>\n      ' + "\n      ".join(cblast_elems) + '\n    </g>\n')
+
+# Unit 2: Rear Pivoting Heavy Artillery Cannon
+parts.append(f'''    <!-- Unit 2: Rear pivoting heavy cannon -->
+    <g>
+      <g transform="translate({CANNON_PIVOT_X},{CANNON_PIVOT_Y})">
+        <g class="cannon-aim"><g class="cannon-recoil">
+          <rect x="-4" y="-6" width="38" height="12" fill="{TEXT_PRIMARY}"/>
+          <rect x="6" y="-8" width="12" height="2" fill="#BDBDBD"/><rect x="6" y="6" width="12" height="2" fill="#BDBDBD"/>
+          <rect x="28" y="-7" width="6" height="14" fill="{LIGHT}"/>
+          <rect x="22" y="-2" width="4" height="4" fill="{BG}"/><rect x="31" y="-4" width="3" height="8" fill="{BG}"/>
+          <g class="cannon-charge" transform="translate({CANNON_BARREL_LEN:.0f},0)">
+            <rect x="-4" y="-4" width="8" height="8" fill="{TEXT_PRIMARY}"/>
+            <rect x="-9" y="-1" width="18" height="2" fill="#A8A8A8"/><rect x="-1" y="-9" width="2" height="18" fill="#A8A8A8"/>
+          </g>
+        </g></g>
+      </g>
+      <rect x="652" y="407" width="44" height="12" fill="#B8B8B8"/>
+      <rect x="658" y="400" width="32" height="7" fill="#DCDCDC"/>
+      <rect x="668" y="398" width="12" height="6" fill="{TEXT_PRIMARY}"/>
+      <rect x="672" y="402" width="4" height="4" fill="{BG}"/>
+      <rect x="658" y="411" width="8" height="4" fill="{BG}"/><rect x="670" y="411" width="8" height="4" fill="{BG}"/><rect x="682" y="411" width="8" height="4" fill="{BG}"/>
+    </g>
+''')
+
+# Unit 3: Frontline 1-Bit Pixel Person with a Gun
+parts.append(f'''    <!-- Unit 3: 1-bit pixel person with a gun -->
+    <g>
+      <rect x="818" y="381" width="9" height="8" fill="{TEXT_PRIMARY}"/><rect x="823" y="383" width="4" height="2" fill="{BG}"/>
+      <rect x="813" y="391" width="4" height="10" fill="#8C8C8C"/>
+      <rect x="817" y="390" width="10" height="15" fill="{LIGHT}"/><rect x="817" y="401" width="10" height="2" fill="#7A7A7A"/>
+      <rect x="816" y="405" width="4" height="11" fill="#D4D4D4"/><rect x="815" y="416" width="6" height="3" fill="{TEXT_PRIMARY}"/>
+      <rect x="824" y="405" width="4" height="11" fill="#D4D4D4"/><rect x="824" y="416" width="6" height="3" fill="{TEXT_PRIMARY}"/>
+      <g transform="translate({RIFLE_PIVOT_X},{RIFLE_PIVOT_Y})">
+        <g class="rifle-aim"><g class="rifle-recoil">
+          <rect x="-4" y="0" width="10" height="3" fill="#DCDCDC"/>
+          <rect x="-5" y="-2" width="5" height="4" fill="#9E9E9E"/>
+          <rect x="0" y="-3" width="12" height="4" fill="{TEXT_PRIMARY}"/>
+          <rect x="5" y="1" width="3" height="4" fill="#8A8A8A"/>
+          <rect x="12" y="-2" width="10" height="2" fill="{TEXT_PRIMARY}"/>
+          <g class="rifle-muzzle" transform="translate({RIFLE_BARREL_LEN:.0f},-1)">
+            <rect x="0" y="-1" width="8" height="2" fill="{TEXT_PRIMARY}"/>
+            <rect x="2" y="-4" width="2" height="8" fill="#DCDCDC"/><rect x="5" y="-2" width="2" height="4" fill="#A0A0A0"/>
+          </g>
+        </g></g>
+      </g>
+    </g>
+''')
+
+# Unit 1: Patrolling 1-bit pixel spaceship
+parts.append(f'''    <!-- Unit 1: Patrolling 1-bit pixel spaceship -->
+    <g transform="translate({SHIP_X},0)">
       <g class="ship">
-        <g class="thruster">
-          <rect x="-6" y="8" width="6" height="4" fill="#C8C8C8"/>
-          <rect x="-11" y="9" width="5" height="2" fill="#6E6E6E"/>
-        </g>
-        <rect x="0" y="0" width="8" height="4" fill="#B8B8B8"/>
-        <rect x="0" y="16" width="8" height="4" fill="#B8B8B8"/>
-        <rect x="0" y="4" width="16" height="4" fill="{TEXT_PRIMARY}"/>
-        <rect x="0" y="8" width="24" height="4" fill="{TEXT_PRIMARY}"/>
-        <rect x="0" y="12" width="16" height="4" fill="{TEXT_PRIMARY}"/>
+        <g class="thruster"><rect x="-6" y="8" width="6" height="4" fill="#C8C8C8"/><rect x="-11" y="9" width="5" height="2" fill="#6E6E6E"/></g>
+        <rect x="0" y="0" width="8" height="4" fill="#B8B8B8"/><rect x="0" y="16" width="8" height="4" fill="#B8B8B8"/>
+        <rect x="0" y="4" width="16" height="4" fill="{TEXT_PRIMARY}"/><rect x="0" y="8" width="24" height="4" fill="{TEXT_PRIMARY}"/><rect x="0" y="12" width="16" height="4" fill="{TEXT_PRIMARY}"/>
         <rect x="24" y="8" width="4" height="4" fill="{LIGHT}"/>
-        <rect x="10" y="8" width="6" height="4" fill="{BG}"/>
-        <rect x="14" y="8" width="2" height="4" fill="#7A7A7A"/>
+        <rect x="10" y="8" width="6" height="4" fill="{BG}"/><rect x="14" y="8" width="2" height="4" fill="#7A7A7A"/>
       </g>
     </g>
 ''')
@@ -994,35 +850,22 @@ parts.append(f'''    <!-- Left Swiss Spec-Sheet Content -->
 ''')
 
 rows_data = [
-    ("LOC", "Philippines",
-     '<path d="M6 1.2C3.9 1.2 2.2 2.9 2.2 5c0 2.9 3.8 5.9 3.8 5.9S9.8 7.9 9.8 5c0-2.1-1.7-3.8-3.8-3.8z" fill="none" stroke="#8C8C8C" stroke-width="1.15"/><circle cx="6" cy="4.9" r="1.35" fill="#8C8C8C"/>'),
-    ("MAIL", "canoy.john812@gmail.com",
-     '<rect x="1.2" y="2.6" width="9.6" height="6.8" rx="1" fill="none" stroke="#8C8C8C" stroke-width="1.15"/><path d="M1.6 3.2L6 6.5l4.4-3.3" fill="none" stroke="#8C8C8C" stroke-width="1.15"/>'),
-    ("IN", "in/john-lloyd-canoy-5a92913a2",
-     '<rect x="1.3" y="1.3" width="9.4" height="9.4" rx="1.4" fill="none" stroke="#8C8C8C" stroke-width="1.1"/><circle cx="3.8" cy="4.0" r="0.7" fill="#8C8C8C"/><path d="M3.8 5.4v3.1M5.8 8.5V5.4m0 1.2c.3-.8 1-1.2 1.7-1.2.8 0 1.3.5 1.3 1.4v1.7" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linecap="round"/>'),
-    ("BSKY", "@john-lloyd-canoy.bsky.social",
-     '<path d="M6 6.2C4.6 3.6 2.1 2.2 1.4 3.3c-.4.7.1 2.6.9 3.6.7.8 2.3.7 2.8.4-.9.4-2.2 1.2-1.7 2.4.5 1.1 2 .5 2.6-.9.6 1.4 2.1 2 2.6.9.5-1.2-.8-2-1.7-2.4.5.3 2.1.4 2.8-.4.8-1 1.3-2.9.9-3.6-.7-1.1-3.2.3-4.6 2.9z" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linejoin="round"/>'),
-    ("X", "@CanoyJohn_Lloyd",
-     '<path d="M2 1.8h2.2l2.1 3 2.5-3H10L6.8 5.6 10.3 10.2H8.1L5.8 7 3.1 10.2H1.8l3.4-4.1z" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linejoin="round"/>'),
+    ("LOC", "Philippines", '<path d="M6 1.2C3.9 1.2 2.2 2.9 2.2 5c0 2.9 3.8 5.9 3.8 5.9S9.8 7.9 9.8 5c0-2.1-1.7-3.8-3.8-3.8z" fill="none" stroke="#8C8C8C" stroke-width="1.15"/><circle cx="6" cy="4.9" r="1.35" fill="#8C8C8C"/>'),
+    ("MAIL", "canoy.john812@gmail.com", '<rect x="1.2" y="2.6" width="9.6" height="6.8" rx="1" fill="none" stroke="#8C8C8C" stroke-width="1.15"/><path d="M1.6 3.2L6 6.5l4.4-3.3" fill="none" stroke="#8C8C8C" stroke-width="1.15"/>'),
+    ("IN", "in/john-lloyd-canoy-5a92913a2", '<rect x="1.3" y="1.3" width="9.4" height="9.4" rx="1.4" fill="none" stroke="#8C8C8C" stroke-width="1.1"/><circle cx="3.8" cy="4.0" r="0.7" fill="#8C8C8C"/><path d="M3.8 5.4v3.1M5.8 8.5V5.4m0 1.2c.3-.8 1-1.2 1.7-1.2.8 0 1.3.5 1.3 1.4v1.7" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linecap="round"/>'),
+    ("BSKY", "@john-lloyd-canoy.bsky.social", '<path d="M6 6.2C4.6 3.6 2.1 2.2 1.4 3.3c-.4.7.1 2.6.9 3.6.7.8 2.3.7 2.8.4-.9.4-2.2 1.2-1.7 2.4.5 1.1 2 .5 2.6-.9.6 1.4 2.1 2 2.6.9.5-1.2-.8-2-1.7-2.4.5.3 2.1.4 2.8-.4.8-1 1.3-2.9.9-3.6-.7-1.1-3.2.3-4.6 2.9z" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linejoin="round"/>'),
+    ("X", "@CanoyJohn_Lloyd", '<path d="M2 1.8h2.2l2.1 3 2.5-3H10L6.8 5.6 10.3 10.2H8.1L5.8 7 3.1 10.2H1.8l3.4-4.1z" fill="none" stroke="#8C8C8C" stroke-width="1.05" stroke-linejoin="round"/>'),
 ]
-
 for idx, (key, val, icon_svg) in enumerate(rows_data):
     y = 248 + idx * 24
-    parts.append(f'''      <g transform="translate(52, {y - 10})">{icon_svg}</g>
-      <text x="74" y="{y}" class="mono" font-size="11" fill="{TEXT_KEY}" letter-spacing="0.8">{escape(key)}</text>
-      <text x="132" y="{y}" class="mono" font-size="12" fill="{TEXT_SECONDARY}" letter-spacing="0.2">{escape(val)}</text>
-''')
+    parts.append(f'      <g transform="translate(52,{y-10})">{icon_svg}</g><text x="74" y="{y}" class="mono" font-size="11" fill="{TEXT_KEY}" letter-spacing="0.8">{escape(key)}</text><text x="132" y="{y}" class="mono" font-size="12" fill="{TEXT_SECONDARY}" letter-spacing="0.2">{escape(val)}</text>\n')
 
 parts.append(f'''    </g>
-
-    <!-- 1px outer frame -->
-    <rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{HEIGHT - 1}" fill="none" stroke="{FRAME}" stroke-width="1"/>
+    <rect x="0.5" y="0.5" width="{WIDTH-1}" height="{HEIGHT-1}" fill="none" stroke="{FRAME}" stroke-width="1"/>
   </g>
 </svg>
 ''')
 
 OUT_SVG.parent.mkdir(parents=True, exist_ok=True)
 OUT_SVG.write_text("".join(parts), encoding="utf-8")
-light_static = sum(1 for r in range(ROWS) for c in range(COLS) if grid[r][c])
-print(f"Static light cells: {light_static} / {COLS*ROWS} ({light_static/(COLS*ROWS)*100:.1f}%)")
 print(f"Wrote {OUT_SVG} ({OUT_SVG.stat().st_size} bytes)")
