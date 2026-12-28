@@ -36,6 +36,12 @@ _Coming soon._
       <td><img src="https://img.shields.io/github/v/tag/JohnLloydCanoy/brogrammer?label=&color=2b2b2b&labelColor=181818&style=flat-square" alt="brogrammer version" /></td>
     </tr>
     <tr>
+      <td>Portfolio</td>
+      <td>—</td>
+      <td>—</td>
+      <td>—</td>
+    </tr>
+    <tr>
       <td><a href="https://github.com/JohnLloydCanoy/the-gardener">the-gardener</a></td>
       <td><code>JavaScript</code></td>
       <td>Checks your git diff before AI finishes—catching silent errors, safety bypasses, and debug bloat.</td>
