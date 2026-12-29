@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 # LinkedIn recommended banner dimensions (4:1 aspect ratio)
 WIDTH = 1584
 HEIGHT = 396
+EXPORT_SCALE = 2  # Render PNG at 2x (3168x792) for crisp HiDPI text & edges
 
 # Centered composition with exact even margins on both sides
 INFO_W = 340
@@ -16,10 +17,10 @@ DESK_W = 420
 RACK_GAP = 16
 RACK_W = 94
 SCENE_W = DESK_W + RACK_GAP + RACK_W  # 530
-GROUP_W = INFO_W + COL_GAP + SCENE_W  # 942
+GROUP_W = SCENE_W + COL_GAP + INFO_W  # 942
 MARGIN_X = (WIDTH - GROUP_W) // 2     # 321 (even left & right margins)
-INFO_X = MARGIN_X                     # 321 .. 661
-SCENE_X = MARGIN_X + INFO_W + COL_GAP # 733 .. 1263
+SCENE_X = MARGIN_X                    # 321 .. 851
+INFO_X = MARGIN_X + SCENE_W + COL_GAP # 923 .. 1263
 
 # Shared vertical band (centered around HEIGHT / 2 = 198)
 TOP_Y = 68
@@ -112,7 +113,7 @@ def export_png_via_browser(svg_path: Path, png_path: Path) -> bool:
             "--disable-gpu",
             "--hide-scrollbars",
             f"--window-size={WIDTH},{HEIGHT}",
-            "--force-device-scale-factor=1",
+            f"--force-device-scale-factor={EXPORT_SCALE}",
             f"--screenshot={png_path.resolve()}",
             tmp_html.resolve().as_uri(),
         ]
@@ -240,13 +241,6 @@ def build_desk_scene():
     elems.append(rect(sx + 72, sy - 12, 20, 12, "#8C8C8C"))
     elems.append(rect(sx + 72, sy - 12, 20, 3, "#DCDCDC"))
 
-    # Soft light cone from desk lamp (subtle dither dots)
-    for gy in range(152, desk_top_y, 12):
-        span = (gy - 140) // 2
-        for gx in range(ox + 344 - span, ox + 394, 12):
-            if ((gx + gy) // 12) % 2 == 0:
-                elems.append(rect(gx, gy, 2, 2, "#2A2A2A"))
-
     # Floor baseline & subtle shadow spanning desk + server rack
     elems.append(rect(ox, floor_y, SCENE_W, 2, "#323232"))
     elems.append(rect(ox + 18, floor_y + 2, DESK_W - 36, 4, "#121212"))
@@ -325,21 +319,6 @@ def build_desk_scene():
     elems.append(rect(mug_x + 4, mug_y - 10, 3, 6, "#5E5E5E"))
     elems.append(rect(mug_x + 10, mug_y - 15, 3, 7, "#484848"))
     elems.append(rect(mug_x + 12, mug_y - 22, 3, 4, "#363636"))
-
-    # Articulated minimalist desk lamp (right edge of desk)
-    lamp_base_x = ox + 362
-    elems.append(rect(lamp_base_x, desk_top_y - 6, 36, 6, LIGHT_DIM))
-    elems.append(rect(lamp_base_x + 22, desk_top_y - 44, 6, 38, MID))
-    elems.append(rect(lamp_base_x + 8, desk_top_y - 80, 6, 40, LIGHT_DIM))
-    elems.append(rect(lamp_base_x + 14, desk_top_y - 46, 10, 6, LIGHT))
-    shade_rows = [
-        "..####",
-        ".#####",
-        "######",
-        ".####.",
-    ]
-    elems.extend(pixel_grid_rects(lamp_base_x - 18, desk_top_y - 90, 6, shade_rows, {"#": LIGHT}))
-    elems.append(rect(lamp_base_x - 14, desk_top_y - 70, 14, 4, TEXT_PRIMARY))
 
     # Side server rack / cabinet standing right of the desk
     rx, ry, rw, rh = rack_x, 148, RACK_W, floor_y - 148 - 4

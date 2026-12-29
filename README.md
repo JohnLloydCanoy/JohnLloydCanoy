@@ -9,6 +9,7 @@
   <a href="https://github.com/JohnLloydCanoy?tab=repositories">
     <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Fusers%2FJohnLloydCanoy&query=%24.public_repos&label=repos&color=2b2b2b&labelColor=181818&style=flat-square" alt="Repositories" />
   </a>
+  <img src="https://img.shields.io/badge/resume-coming%20soon-2b2b2b?label=resume&color=2b2b2b&labelColor=181818&style=flat-square" alt="Resume" />
 </p>
 
 ## Profile
@@ -22,10 +23,11 @@ _Coming soon._
 <table width="100%">
   <thead>
     <tr>
-      <th width="20%">Project</th>
-      <th width="14%">Language</th>
-      <th width="54%">Description</th>
+      <th width="18%">Project</th>
+      <th width="12%">Language</th>
+      <th width="44%">Description</th>
       <th width="12%">Version</th>
+      <th width="14%">Status</th>
     </tr>
   </thead>
   <tbody>
@@ -34,23 +36,27 @@ _Coming soon._
       <td><code>TypeScript</code></td>
       <td>Control your laptop's terminal and AI coding agents from Android over local Wi-Fi—by typing or speaking naturally, with zero API keys or cloud relays.</td>
       <td><img src="https://img.shields.io/github/v/tag/JohnLloydCanoy/brogrammer?label=&color=2b2b2b&labelColor=181818&style=flat-square" alt="brogrammer version" /></td>
+      <td><img src="https://img.shields.io/badge/status-in%20progress-2b2b2b?label=&color=2b2b2b&labelColor=181818&style=flat-square" alt="In Progress" /></td>
     </tr>
     <tr>
       <td>Portfolio</td>
       <td>—</td>
       <td>—</td>
       <td>—</td>
+      <td><img src="https://img.shields.io/badge/status-in%20progress-2b2b2b?label=&color=2b2b2b&labelColor=181818&style=flat-square" alt="In Progress" /></td>
     </tr>
     <tr>
       <td><a href="https://github.com/JohnLloydCanoy/the-gardener">the-gardener</a></td>
       <td><code>JavaScript</code></td>
       <td>Checks your git diff before AI finishes—catching silent errors, safety bypasses, and debug bloat.</td>
       <td><img src="https://img.shields.io/github/v/tag/JohnLloydCanoy/the-gardener?label=&color=2b2b2b&labelColor=181818&style=flat-square" alt="the-gardener version" /></td>
+      <td>—</td>
     </tr>
     <tr>
       <td><a href="https://github.com/JohnLloydCanoy/biblo">biblo</a></td>
       <td>—</td>
       <td>Helps your AI cut to the chase with clear, easy-to-follow answers.</td>
+      <td>—</td>
       <td>—</td>
     </tr>
   </tbody>
